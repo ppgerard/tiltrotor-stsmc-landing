@@ -264,6 +264,21 @@
       # It vanishes as the altitude does, so it cannot bias the final resting
       # position -- only the approach to it.
       commit_wind_lead: 0.0
+
+      # Altitude at which the terminal descent takes over [m]. The rangefinder
+      # is blind below ~0.245 m, so the commit decision must be taken above that
+      # -- but 0.30 leaves 5 cm of usable measurement unspent, and the blind
+      # descent is what the miss distance is made of.
+      commit_altitude: 0.30
+
+      # Altitude below which the tag-loss ladder is capped at Hold: it may not
+      # climb and may not abort. 0.0 = use commit_altitude.
+      #
+      # 2 of the 3 remaining failures of the winning configuration are ABORTS,
+      # and at 90 deg the abort accounted for 11 of 15 failures in Phase A. An
+      # abort hands the aircraft to PX4 and scores as a loss, so holding instead
+      # costs nothing when the alternative is already a failure.
+      ladder_no_escalation_below: 0.0
       # Sustained-alignment filter on the descent throttle. An oscillating aircraft
       # crosses the cone axis every swing; instantaneously that unlocks the full
       # descent rate at the worst moment. 0.0 = instantaneous = previous law.

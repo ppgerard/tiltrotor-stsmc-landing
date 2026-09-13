@@ -323,7 +323,22 @@ public:
     tag_loss_thresholds_.cone_slope = cone_slope_;
     tag_loss_thresholds_.cone_radius_min = cone_radius_min_;
     commit_altitude_ = this->get_parameter("landing_parameters.commit_altitude").as_double();
-    tag_loss_thresholds_.no_escalation_below = commit_altitude_;
+    // The ladder is capped at Hold below this altitude -- it may not climb and
+    // may not abort. It defaulted to commit_altitude_, i.e. 0.30 m.
+    //
+    // MEASURED 13 Sep: 2 of the 3 remaining failures of the winning
+    // configuration are ABORTS, and at 90 deg the abort was 11 of 15 failures
+    // in Phase A. An abort hands the aircraft to PX4 and scores as a failure;
+    // holding instead keeps the terminal descent available. Raising this floor
+    // trades "give up early" for "keep trying", which is the right trade when
+    // the alternative outcome is already a loss.
+    //
+    // 0.0 = use commit_altitude_, bit-exact the previous behaviour.
+    this->declare_parameter("landing_parameters.ladder_no_escalation_below", 0.0);
+    const double ladder_floor =
+        this->get_parameter("landing_parameters.ladder_no_escalation_below").as_double();
+    tag_loss_thresholds_.no_escalation_below =
+        (ladder_floor > 0.0) ? ladder_floor : commit_altitude_;
     tag_loss_thresholds_.footprint_slope =
         this->get_parameter("landing_parameters.camera_footprint_slope").as_double();
 
