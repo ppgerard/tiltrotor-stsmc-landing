@@ -218,6 +218,17 @@ public:
     commit_lookahead_floor_ = this->get_parameter("landing_parameters.commit_lookahead_floor").as_double();
     this->declare_parameter("landing_parameters.commit_creep_rate", 0.15);
     commit_creep_rate_ = this->get_parameter("landing_parameters.commit_creep_rate").as_double();
+    for (const auto &kv : std::vector<std::pair<std::string,double>>{
+             {"commit_sched_lo", 0.0}, {"commit_sched_hi", 0.0}, {"commit_sched_hz", 0.05},
+             {"commit_rate_hi", 1.2}, {"commit_accel_hi", 6.0}, {"commit_wind_lead", 0.0}}) {
+      this->declare_parameter("landing_parameters." + kv.first, kv.second);
+    }
+    commit_sched_lo_ = this->get_parameter("landing_parameters.commit_sched_lo").as_double();
+    commit_sched_hi_ = this->get_parameter("landing_parameters.commit_sched_hi").as_double();
+    commit_sched_hz_ = this->get_parameter("landing_parameters.commit_sched_hz").as_double();
+    commit_rate_hi_  = this->get_parameter("landing_parameters.commit_rate_hi").as_double();
+    commit_accel_hi_ = this->get_parameter("landing_parameters.commit_accel_hi").as_double();
+    commit_wind_lead_ = this->get_parameter("landing_parameters.commit_wind_lead").as_double();
     this->declare_parameter("landing_parameters.descent_alignment_filter_hz", 0.0);
     descent_alignment_filter_hz_ = this->get_parameter("landing_parameters.descent_alignment_filter_hz").as_double();
     RCLCPP_INFO(this->get_logger(),
@@ -510,6 +521,13 @@ protected:
   double commit_lookahead_floor_ = 0.0;      // [m] altitude below which to stop waiting
   bool lookahead_holding_ = false;           // the gate is refusing to commit
   double commit_creep_rate_ = 0.15;          // [m/s] sighted descent while the gate holds
+  double commit_sched_lo_ = 0.0;             // [N] wind schedule for the commit descent
+  double commit_sched_hi_ = 0.0;             // hi <= lo disables it
+  double commit_sched_hz_ = 0.05;
+  double commit_rate_hi_ = 1.2;              // [m/s] rate at full wind
+  double commit_accel_hi_ = 6.0;             // [m/s2] accel cap at full wind
+  double f_ext_sched_ = 0.0;                 // filter state
+  double commit_wind_lead_ = 0.0;            // 0 = aim at the pad, 1 = full drift
   double uav_mass_for_lookahead_ = 2.4864;   // [kg]
   double phase2_max_acceleration_z_ = 0.3;   // [m/s²] (parameter)
   // Low-pass on the cone alignment that throttles the descent; 0 = instantaneous
@@ -1318,6 +1336,20 @@ protected:
     }
 
     // Phase-specific trajectory generation and transitions
+    // Advance the wind filter EVERY cycle, whatever the phase.
+    //
+    // MEASURED BUG, 12 Sep: windWeight() used to be reached only through
+    // commitRate(), which runs only in Phase 3. The filter therefore sat at
+    // zero until the instant of commit, read "calm" at 7.5 m/s, and selected
+    // the 0.6 m/s descent -- then converged over its 3.2 s time constant with
+    // nothing left to influence. The commit duration gave it away (2.87 s
+    // against fft's 1.40 s); the log could not, because it prints the raw
+    // commit_descent_rate_ parameter rather than the scheduled value.
+    //
+    // A schedule whose input is only sampled at the moment it is used is not a
+    // schedule. It has to be running before the decision it informs.
+    (void)windWeight();
+
     switch (phase_) {
       case Phase::PHASE_1:
         updatePhase1();
@@ -1661,7 +1693,7 @@ protected:
     RCLCPP_INFO(this->get_logger(),
                 "Transitioning to Phase 3 (Commit) - altitude=%.3f m, XY error=%.3f m, descending at %.2f m/s "
                 "(altitude reference re-anchored, drift was %+.3f m)",
-                landingEstimate()(2), xy_error, commit_descent_rate_, reference_drift);
+                landingEstimate()(2), xy_error, commitRate(), reference_drift);
   }
 
   void checkPhase3To4Transition() {
@@ -2244,7 +2276,7 @@ protected:
     // Ramp into the descent rate so the acceleration feedforward stays bounded.
     // The commit timeout deliberately does NOT brake this: see
     // checkPhase3To4Transition(), where it ends the phase instead.
-    const double target_velocity_z = -commit_descent_rate_;
+    const double target_velocity_z = -commitRate();
     // COMMIT-SPECIFIC ramp cap, falling back to the Phase 2 one when unset so
     // this is bit-exact by default.
     //
@@ -2260,9 +2292,7 @@ protected:
     // 50.6 cm median to 15.0 cm, and separately made the QP arm worse -- because
     // it was also making Phase 2 more aggressive. Splitting them is what lets
     // the two changes compose.
-    const double commit_accel_z = (commit_max_acceleration_z_ > 0.0)
-                                      ? commit_max_acceleration_z_
-                                      : phase2_max_acceleration_z_;
+    const double commit_accel_z = commitAccel();
     const double max_velocity_step = commit_accel_z * dt_;
     const double velocity_step = std::clamp(target_velocity_z - r_velocity_W_(2),
                                             -max_velocity_step, max_velocity_step);
@@ -2275,7 +2305,12 @@ protected:
     // data -- the moment that fails we fall back to the frozen commit point,
     // which is exactly the old behaviour.
     if (commit_steer_xy_ && tagIsFresh(cone_tag_max_age_)) {
-      const Eigen::Vector2d error_xy = phase_2_target_.head<2>() - landingEstimate().head<2>();
+      // AIM UPWIND by the drift the blind descent will add, so the drift lands
+      // the aircraft ON the tag rather than past it. commit_wind_lead scales it
+      // (0 = the pad centre, the old behaviour; 1 = the full prediction).
+      const Eigen::Vector2d aim =
+          phase_2_target_.head<2>() - commit_wind_lead_ * predictedDrift();
+      const Eigen::Vector2d error_xy = aim - landingEstimate().head<2>();
       Eigen::Vector2d velocity_xy = K_p_ * error_xy;
       const double speed = velocity_xy.norm();
       if (speed > phase2_max_velocity_xy_) {
@@ -2291,6 +2326,54 @@ protected:
       r_position_W_(1) = commit_position_xy_(1);
     }
     r_position_W_(2) += r_velocity_W_(2) * dt_;
+  }
+
+  // Weight in [0,1] from the observer's horizontal wind estimate, low-passed.
+  // Same shape as the reaching law's K4 schedule and for the same reason: the
+  // wind is exogenous to the position loop, so scheduling on it adds no term to
+  // the loop's own gain map -- provided the filter is slower than a departure,
+  // or the aircraft's own acceleration closes the path.
+  double windWeight() {
+    if (!(commit_sched_hi_ > commit_sched_lo_) || !f_ext_received_) { return 0.0; }
+    const double tau_hz = (commit_sched_hz_ > 0.0) ? commit_sched_hz_ : 0.05;
+    const double alpha = 1.0 - std::exp(-2.0 * M_PI * tau_hz * dt_);
+    f_ext_sched_ += alpha * (f_ext_xy_ - f_ext_sched_);
+    return std::clamp((f_ext_sched_ - commit_sched_lo_) /
+                      (commit_sched_hi_ - commit_sched_lo_), 0.0, 1.0);
+  }
+
+  // The commit descent as it will ACTUALLY be flown, scheduled on the wind.
+  // Raising the rate globally measured a real precision cost -- PX4 3.90 cm
+  // against 8.30 on draws both land -- and at 5 m/s, where the block is already
+  // ~11/12, paying accuracy for exposure time is the wrong trade. The wind is
+  // what decides which regime the aircraft is in.
+  double commitRate() {
+    if (!(commit_sched_hi_ > commit_sched_lo_)) { return commit_descent_rate_; }
+    return commit_descent_rate_ + windWeight() * (commit_rate_hi_ - commit_descent_rate_);
+  }
+  double commitAccel() {
+    const double base = (commit_max_acceleration_z_ > 0.0) ? commit_max_acceleration_z_
+                                                           : phase2_max_acceleration_z_;
+    if (!(commit_sched_hi_ > commit_sched_lo_)) { return base; }
+    return base + windWeight() * (commit_accel_hi_ - base);
+  }
+
+  // How far the wind will carry the aircraft during the blind descent, as a
+  // VECTOR in the pad frame. The lookahead GATE computed exactly this and then
+  // had no action available -- it could only refuse to commit, and refusing
+  // does not improve the prediction. Used as a FEEDFORWARD it is nothing but
+  // action: aim one drift-vector UPWIND and the drift lands on the tag.
+  //
+  // It vanishes as the altitude does, so it cannot bias the final resting
+  // position -- only the approach to it.
+  Eigen::Vector2d predictedDrift() {
+    if (!f_ext_received_) { return Eigen::Vector2d::Zero(); }
+    const double dh = std::max(0.0, landingEstimate()(2) - kLandedBodyHeight);
+    const double a = std::max(0.05, commitAccel());
+    const double v = std::min(std::max(0.05, commitRate()), std::sqrt(2.0 * a * dh));
+    const double t1 = v / a;
+    const double t = t1 + std::max(0.0, dh - 0.5 * a * t1 * t1) / std::max(0.05, v);
+    return 0.5 * (f_ext_vec_ / std::max(0.1, uav_mass_for_lookahead_)) * t * t;
   }
 
   void updatePhase4Touchdown() {

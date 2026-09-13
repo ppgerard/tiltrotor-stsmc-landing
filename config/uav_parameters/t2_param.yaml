@@ -228,6 +228,42 @@
       # XY error, which the gate's prediction already contains, and throttling
       # the creep by the cone left the gate unable to satisfy itself at all.
       commit_creep_rate: 0.15
+
+      # ---- WIND-SCHEDULED COMMIT DESCENT -------------------------------------
+      # hi <= lo disables the schedule and commit_descent_rate is used as-is.
+      #
+      # Raising the commit rate globally WORKS at 7.5 m/s (10/14 against the
+      # control's 4/14) and costs precision: PX4 3.90 cm against 8.30 on the
+      # draws both land. At 5 m/s, where the block is already ~11/12, paying
+      # accuracy for exposure time is the wrong trade -- and the wind is what
+      # says which regime the aircraft is in.
+      #
+      # calm -> commit_descent_rate (gentle, precise)
+      # windy -> commit_rate_hi / commit_accel_hi (short blind leg)
+      #
+      # Filtered like the K4 schedule and for the same reason: a momentum
+      # observer also sees the aircraft's own acceleration, so the time constant
+      # must exceed the departure timescale or a departing aircraft schedules
+      # itself faster.
+      commit_sched_lo: 0.0
+      commit_sched_hi: 0.0
+      commit_sched_hz: 0.05
+      commit_rate_hi: 1.2
+      commit_accel_hi: 6.0
+
+      # ---- AIM UPWIND --------------------------------------------------------
+      # Scales the predicted blind drift into the commit steering target:
+      # 0.0 aims at the pad centre (the old behaviour), 1.0 aims one full
+      # drift-vector upwind so the drift lands the aircraft ON the tag.
+      #
+      # This is the LOOKAHEAD GATE's own arithmetic used as a feedforward. As a
+      # gate it was a correct predictor with no action -- refusing to commit does
+      # not improve the prediction, and it held until the aircraft was on the
+      # ground. As a feedforward it is nothing but action.
+      #
+      # It vanishes as the altitude does, so it cannot bias the final resting
+      # position -- only the approach to it.
+      commit_wind_lead: 0.0
       # Sustained-alignment filter on the descent throttle. An oscillating aircraft
       # crosses the cone axis every swing; instantaneously that unlocks the full
       # descent rate at the worst moment. 0.0 = instantaneous = previous law.
