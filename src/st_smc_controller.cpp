@@ -150,6 +150,17 @@ void StSmcController::calculateControllerOutput(
     gains.k4 = K4;
     gains.beta = Beta;
 
+    // Schedule the INTEGRAL-branch linear term on the measured disturbance.
+    // K4 = 2 recovered a draw where the wind was large and lost one where it
+    // was benign; the schedule turns that null into the term being present only
+    // where it earned its keep. XY only -- z has no wind term. Disabled
+    // (hi <= lo) returns 1.0 and leaves k4 bit-for-bit as loaded.
+    const double sched = px4_offboard::gainScheduleUpdate(
+        k4_schedule_, f_ext_hat_.head<2>().norm(), dt_);
+    gains.k4(0) *= sched;
+    gains.k4(1) *= sched;
+    last_k4_schedule_ = sched;
+
     // Barrier-function adaptive gain, XY ONLY, and the restriction is the whole
     // design. Wind is the one MATCHED disturbance here, so it is the one more
     // gain rejects; ct (input-gain uncertainty) and tau (unmodelled actuator

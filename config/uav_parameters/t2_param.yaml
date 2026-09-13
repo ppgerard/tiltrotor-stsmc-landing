@@ -223,6 +223,11 @@
       # Altitude below which to stop waiting: the remaining descent is then too
       # short for the prediction to matter and holding only spends tag life.
       commit_lookahead_floor: 0.0
+      # Sighted descent rate while the lookahead gate is holding [m/s]. Fixed,
+      # NOT a fraction of the cone limit: the cone reacts to the instantaneous
+      # XY error, which the gate's prediction already contains, and throttling
+      # the creep by the cone left the gate unable to satisfy itself at all.
+      commit_creep_rate: 0.15
       # Sustained-alignment filter on the descent throttle. An oscillating aircraft
       # crosses the cone axis every swing; instantaneously that unlocks the full
       # descent rate at the worst moment. 0.0 = instantaneous = previous law.

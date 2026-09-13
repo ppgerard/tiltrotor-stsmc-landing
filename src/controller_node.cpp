@@ -455,6 +455,9 @@ void ControllerNode::loadParams() {
         this->declare_parameter("control_gains.STA_K4_z", 0.0);
         this->declare_parameter("control_gains.STA_beta_x", 0.0);
         this->declare_parameter("control_gains.STA_term_gamma", 0.0);
+        this->declare_parameter("control_gains.STA_k4_sched_lo", 0.0);
+        this->declare_parameter("control_gains.STA_k4_sched_hi", 0.0);
+        this->declare_parameter("control_gains.STA_k4_sched_hz", 0.05);
         this->declare_parameter("control_gains.STA_term_gain", 0.0);
         this->declare_parameter("control_gains.STA_beta_y", 0.0);
         this->declare_parameter("control_gains.STA_beta_z", 0.0);
@@ -546,6 +549,17 @@ void ControllerNode::loadParams() {
         const double term_gamma = this->get_parameter("control_gains.STA_term_gamma").as_double();
         const double term_gain  = this->get_parameter("control_gains.STA_term_gain").as_double();
         stsmc_controller->setStaTerminal(term_gamma, term_gain);
+        const double k4lo = this->get_parameter("control_gains.STA_k4_sched_lo").as_double();
+        const double k4hi = this->get_parameter("control_gains.STA_k4_sched_hi").as_double();
+        const double k4hz = this->get_parameter("control_gains.STA_k4_sched_hz").as_double();
+        stsmc_controller->setK4Schedule(k4lo, k4hi, k4hz);
+        RCLCPP_INFO(this->get_logger(), "K4 schedule: %s",
+                    (k4hi > k4lo) ? "ON" : "off (K4 as loaded)");
+        if (k4hi > k4lo) {
+            RCLCPP_INFO(this->get_logger(),
+                        "  k4 scales 0 -> 1 as |f_ext_xy| goes %.1f -> %.1f N, filtered at %.2f Hz",
+                        k4lo, k4hi, k4hz);
+        }
         RCLCPP_INFO(this->get_logger(), "Sliding SURFACE: %s",
                     (term_gamma > 0.0 && term_gain > 0.0)
                         ? "FAST TERMINAL (finite-time e_p)" : "linear (classical)");

@@ -164,6 +164,27 @@
         #
         # gain 0.4526 with gamma 0.6 makes the two terms equal at e_p = 5 cm.
         STA_term_gamma: 0.0
+        # GAIN SCHEDULE for K4, on the observer's horizontal wind estimate [N].
+        # hi <= lo disables it and leaves K4 exactly as loaded.
+        #
+        # K4 = 2 recovered a draw where the disturbance was large and LOST one where
+        # it was benign (11/12 either way, exact paired p = 1.0). That null is the
+        # signature of a term that wants to be present in one regime and absent in
+        # the other, which is what a schedule expresses.
+        #
+        # Scheduled on f_ext and NOT on |s|: the barrier adaptation already scales
+        # k1/k2 off the surface, which is inside the position loop. The observer's
+        # estimate measures the WIND, so it adds no term to the loop's own gain map.
+        # The filter is what keeps that exogeneity honest -- a momentum observer also
+        # sees the aircraft's own acceleration, so a departing aircraft shows a
+        # rising f_ext, and the low-pass keeps the schedule tracking the air rather
+        # than the excursion.
+        #
+        # Measured: fext_xy p50 is 1.8-3.8 N at 5 m/s (where the block is 11/12
+        # WITHOUT K4) and 7.3-9.7 N at 7.5 m/s (where K4 is wanted).
+        STA_k4_sched_lo: 0.0
+        STA_k4_sched_hi: 0.0
+        STA_k4_sched_hz: 0.05
         STA_term_gain: 0.0
         STA_beta_y: 0.0
         STA_beta_z: 0.0

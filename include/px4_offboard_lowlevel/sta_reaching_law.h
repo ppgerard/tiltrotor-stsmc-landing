@@ -306,6 +306,53 @@ inline void addTerminalSurface(Eigen::Vector3d &s, const Eigen::Vector3d &e_p,
     }
 }
 
+// ---- Gain scheduling on the DISTURBANCE, not on the surface ----------------
+//
+// `STA_K4` = 2 was measured to RECOVER a draw where the disturbance was large
+// and LOSE one where it was benign -- 11/12 either way, exact paired p = 1.0.
+// That null is not evidence the term is useless; it is the signature of a term
+// that wants to be present in one regime and absent in the other. A schedule is
+// the direct expression of that.
+//
+//     w = clamp((|f_ext_xy| - lo) / (hi - lo), 0, 1)        k4_eff = w * k4
+//
+// SCHEDULED ON f_ext, DELIBERATELY, and not on |s| or on the position error.
+// The barrier adaptation already scales k1/k2 off |s|, which is INSIDE the
+// position loop -- raising gain because the error is large, which raises the
+// error's own dynamics. The observer's estimate is a measurement of the WIND,
+// so scheduling on it adds no term to the loop's own gain map.
+//
+// That exogeneity is not perfect and the filter is why: a momentum observer
+// also sees the aircraft's own acceleration, so a DEPARTING aircraft shows a
+// rising f_ext. Low-passing the schedule variable well below the departure
+// timescale keeps that path from closing -- the schedule tracks the wind the
+// aircraft is flying in, not the excursion it is having.
+//
+// lo/hi come from measurement: at 5 m/s fext_xy runs 1.8-3.8 N (p50) and the
+// 12-draw block is 11/12 WITHOUT k4, so the schedule should be ~off there. At
+// 7.5 m/s it sits at 7.3-9.7 N, where k4 is wanted in full.
+struct GainSchedule {
+    double lo = 0.0;        // [N] at or below this, the scheduled term is OFF
+    double hi = 0.0;        // [N] at or above this, it is at full value
+    double filter_hz = 0.0; // 0 = no filtering; tau must EXCEED the departure
+                            // timescale or the exogeneity argument fails
+    double f_filt = 0.0;    // state
+};
+
+// Returns the multiplier in [0,1], or 1.0 when the schedule is disabled -- so a
+// disabled schedule leaves the gain bit-for-bit as loaded.
+inline double gainScheduleUpdate(GainSchedule &g, double f_ext_xy, double dt) {
+    if (!(g.hi > g.lo)) {
+        return 1.0;
+    }
+    constexpr double kTwoPi = 6.283185307179586;
+    const double alpha = (g.filter_hz > 0.0)
+                             ? 1.0 - std::exp(-kTwoPi * g.filter_hz * dt)
+                             : 1.0;
+    g.f_filt += alpha * (std::abs(f_ext_xy) - g.f_filt);
+    return std::clamp((g.f_filt - g.lo) / (g.hi - g.lo), 0.0, 1.0);
+}
+
 }  // namespace px4_offboard
 
 #endif  // PX4_OFFBOARD_STA_REACHING_LAW_H

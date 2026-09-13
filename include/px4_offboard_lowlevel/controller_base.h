@@ -40,6 +40,7 @@
 #include <eigen3/Eigen/Eigen>
 
 #include "px4_offboard_lowlevel/control_config.h"
+#include "px4_offboard_lowlevel/sta_reaching_law.h"
 
 namespace px4_offboard {
 
@@ -355,6 +356,15 @@ public:
     // surface exactly linear, so this A/Bs against one binary like everything
     // else here. gamma must stay in (0,1): at 1 it is just more Lambda, and at
     // >=1 the finite-time property is gone.
+    // Schedule K4 on the observer's horizontal wind estimate. hi <= lo disables
+    // it and leaves k4 exactly as loaded.
+    void setK4Schedule(double lo, double hi, double filter_hz) {
+        k4_schedule_.lo = lo;
+        k4_schedule_.hi = hi;
+        k4_schedule_.filter_hz = filter_hz;
+    }
+    double k4Schedule() const { return last_k4_schedule_; }
+
     void setStaTerminal(double gamma, double gain) {
         sta_term_gamma_ = (gamma > 0.0 && gamma < 1.0) ? gamma : 0.0;
         sta_term_gain_ = std::max(0.0, gain);
@@ -689,6 +699,8 @@ protected:
     double tilt_split_max_rad_ = 0.0;     // >0 enables the closed-form lean/tilt split
     double tilt_split_min_rad_ = 0.0;     // backward bound; 0 = symmetric
     double tilt_split_yaw_reserve_rad_ = 0.0;  // angle kept for differential (yaw)
+    px4_offboard::GainSchedule k4_schedule_;   // K4 scheduled on |f_ext_xy|
+    double last_k4_schedule_ = 1.0;           // for the banner/diagnostics
     double sta_term_gamma_ = 0.0;   // fast-terminal surface exponent; 0 = classical
     double sta_term_gain_  = 0.0;   // fast-terminal surface gain
     double yaw_tilt_effectiveness_ = 0.0;      // N.m per rad of differential tilt

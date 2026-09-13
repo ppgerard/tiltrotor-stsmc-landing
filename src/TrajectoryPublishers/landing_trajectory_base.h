@@ -216,6 +216,8 @@ public:
     commit_max_acceleration_z_ = this->get_parameter("landing_parameters.commit_max_acceleration_z").as_double();
     commit_lookahead_max_ = this->get_parameter("landing_parameters.commit_lookahead_max").as_double();
     commit_lookahead_floor_ = this->get_parameter("landing_parameters.commit_lookahead_floor").as_double();
+    this->declare_parameter("landing_parameters.commit_creep_rate", 0.15);
+    commit_creep_rate_ = this->get_parameter("landing_parameters.commit_creep_rate").as_double();
     this->declare_parameter("landing_parameters.descent_alignment_filter_hz", 0.0);
     descent_alignment_filter_hz_ = this->get_parameter("landing_parameters.descent_alignment_filter_hz").as_double();
     RCLCPP_INFO(this->get_logger(),
@@ -507,6 +509,7 @@ protected:
   double commit_lookahead_max_ = 0.0;        // [m] 0 = gate disabled
   double commit_lookahead_floor_ = 0.0;      // [m] altitude below which to stop waiting
   bool lookahead_holding_ = false;           // the gate is refusing to commit
+  double commit_creep_rate_ = 0.15;          // [m/s] sighted descent while the gate holds
   double uav_mass_for_lookahead_ = 2.4864;   // [kg]
   double phase2_max_acceleration_z_ = 0.3;   // [m/s²] (parameter)
   // Low-pass on the cone alignment that throttles the descent; 0 = instantaneous
@@ -1555,7 +1558,12 @@ protected:
     bool lookahead_ok = true;
     double miss_pred = 0.0;
     lookahead_holding_ = false;
-    if (commit_lookahead_max_ > 0.0 && f_ext_received_) {
+    // A stale tag makes the xy_error term dead-reckoned, so the prediction is
+    // no longer evidence about anything. Holding on it would only burn the
+    // commit timeout while the aircraft drifts; the tag_fresh guard below is
+    // the one that should decide that case.
+    if (commit_lookahead_max_ > 0.0 && f_ext_received_ &&
+        tagIsFresh(cone_tag_max_age_)) {
       const double alt = landingEstimate()(2);
       if (alt > commit_lookahead_floor_) {
         // t_blind must come from the descent the aircraft will ACTUALLY fly,
@@ -2086,12 +2094,39 @@ protected:
     // It is capped at half the cone rate because the point is to buy prediction
     // margin slowly while continuing to centre, not to race the wind down.
     const double alt_now = landingEstimate()(2);
+    //
+    // ONLY WHILE SIGHTED. Creeping deeper on a dead-reckoned estimate is
+    // strictly harmful: no correction is possible, the prediction the gate is
+    // holding on is itself stale, and the altitude spent cannot be recovered.
+    // Measured on the first flight of this gate (draw 60): the tag went stale
+    // at 0.43 m and the aircraft crept a further 27 cm blind before committing
+    // at 0.161 m with 0.31 m of XY error. Without this condition the mechanism
+    // converts a recoverable hold into a blind descent, which is the exact
+    // failure it was built to prevent.
     const bool creeping = commit_lookahead_max_ > 0.0 && lookahead_holding_ &&
+                          tagIsFresh(cone_tag_max_age_) &&
                           alt_now > std::max(commit_lookahead_floor_, 0.12);
     if (alt_now < commit_altitude_ && !creeping) {
       desired_velocity(2) = std::max(desired_velocity(2), 0.0);
     } else if (alt_now < commit_altitude_) {
-      desired_velocity(2) = std::max(desired_velocity(2), -0.5 * coneDescentLimit());
+      // A FIXED slow rate, deliberately NOT a fraction of coneDescentLimit().
+      //
+      // The cone's rule is "you are not aligned enough to descend". The gate's
+      // rule is "descending is what makes my predicted outcome acceptable, and
+      // my prediction ALREADY CONTAINS the XY error the cone is reacting to".
+      // The gate is the better-informed of the two, so while it is holding it
+      // sets the descent.
+      //
+      // Measured: at 0.30 m in a 9.8 N wind the cone gives alignment 0.18 (cone
+      // 0.135 m against XY 0.111) and the creep crawls, while the gate cannot
+      // pass above ~0.20 m because the predicted drift alone is 0.25-0.54 m. So
+      // throttling the creep by the cone made the gate unable ever to satisfy
+      // itself, and it just spent the commit timeout drifting.
+      //
+      // Bounded three ways so this cannot become a blind dive: only while the
+      // tag is fresh (checked above), only above the floor, and at a rate slow
+      // enough that the aircraft keeps correcting on the way down.
+      desired_velocity(2) = std::max(desired_velocity(2), -commit_creep_rate_);
     }
 
     // Reacquire: climb to widen the footprint. coneDescentLimit() has already
