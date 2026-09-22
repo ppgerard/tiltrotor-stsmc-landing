@@ -198,6 +198,13 @@ public:
     commit_fallback_xy_max_ = this->get_parameter("landing_parameters.commit_fallback_xy_max").as_double();
     this->declare_parameter("landing_parameters.xy_error_threshold", 0.3);
     xy_error_threshold_ = this->get_parameter("landing_parameters.xy_error_threshold").as_double();
+    this->declare_parameter("landing_parameters.phase1_target_x", phase_1_target_(0));
+    this->declare_parameter("landing_parameters.phase1_target_y", phase_1_target_(1));
+    this->declare_parameter("landing_parameters.phase1_target_z", phase_1_target_(2));
+    phase_1_search_target_ = Eigen::Vector3d(
+        this->get_parameter("landing_parameters.phase1_target_x").as_double(),
+        this->get_parameter("landing_parameters.phase1_target_y").as_double(),
+        this->get_parameter("landing_parameters.phase1_target_z").as_double());
     this->declare_parameter("landing_parameters.phase2_reference_leash", 0.0);
     this->declare_parameter("landing_parameters.phase2_reference_settles", false);
     phase2_reference_leash_ = this->get_parameter("landing_parameters.phase2_reference_leash").as_double();
@@ -493,7 +500,24 @@ protected:
   const double lpf_alpha_odometry_vz_ = 0.05; // odometry vz filter, for the contact check
 
   // ---- Phase 1: approach ------------------------------------------------------
-  const Eigen::Vector3d phase_1_target_{0.0, 0.0, 3.0};  // hold point above the tag [m]
+  // Hold point above the tag, in the LOCAL (odometry) frame [m].
+  //
+  // (0,0,3) is the takeoff point at the hold altitude, which IS the pad whenever
+  // the vehicle launched from it -- the ordinary mission. It is configurable
+  // because the two coincide only in that case: a vehicle that starts away from
+  // the pad has its local origin at its own spawn point, so the no-tag branch
+  // flies it to the spawn point and, if the pad is outside the camera footprint
+  // from there (~1.19*h, i.e. 3.57 m at the 3 m hold), the marker is never
+  // acquired and the approach never begins.
+  //
+  // Defaults to (0,0,3), so leaving it alone is bit-exact the previous constant.
+  Eigen::Vector3d phase_1_target_{0.0, 0.0, 3.0};
+  // The SEARCH target, used by the no-tag branch only, and expressed in the
+  // LOCAL (odometry) frame -- NOT the tag frame phase_1_target_ lives in when a
+  // measurement is fresh. The two are the same point only when the vehicle took
+  // off from the pad, which is why one constant served both for so long.
+  // Defaults to phase_1_target_, so leaving it alone changes nothing.
+  Eigen::Vector3d phase_1_search_target_{0.0, 0.0, 3.0};
   double max_velocity_xy_ = 1.0;            // [m/s]  (parameter)
   const double max_velocity_z_ = 2.0;       // [m/s]
   const double max_acceleration_xy_ = 2.5;  // [m/s²]
@@ -1833,7 +1857,7 @@ protected:
     if (tagIsFresh(phase1_tag_max_age_)) {
       position_error = phase_1_target_ - landingEstimate();
     } else {
-      position_error = phase_1_target_ - drone_position_W_;
+      position_error = phase_1_search_target_ - drone_position_W_;
       // Three different situations, three different fixes, and telling them apart
       // from outside used to be impossible. "Nothing arriving" is a detector or a
       // camera; "arriving but never usable" is a configuration mismatch between
