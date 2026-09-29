@@ -165,6 +165,15 @@
       tilt_max_deg: 90.0
 
     landing_parameters:
+      # Guidance, identical to config/uav_parameters/t2_param.yaml (the SITL
+      # values that were validated). This launch does not load that file, so
+      # without these four the real T2 would fly the node's older defaults: the
+      # legacy reference filter, a 0.3 m/s descent, a 0.4 m/s commit and a
+      # frozen XY during commit.
+      reference_model_bandwidth: 8.0      # [rad/s] jerk-limited reference generator
+      phase2_max_velocity_z: 0.6          # [m/s]
+      commit_descent_rate: 0.6            # [m/s]
+      commit_steer_xy: true
       # Ground radius the camera can see per metre of height. The node's default
       # is 1.19, which is the SIMULATOR's camera (mono_cam/model.sdf,
       # horizontal_fov 1.74 rad = 99.7 deg). The real T2 carries a Raspberry Pi

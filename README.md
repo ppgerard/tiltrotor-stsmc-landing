@@ -128,8 +128,10 @@ come from `tools/sim_up.sh` (outside this package). Hardware bring-up is in
 | `config/exp/t2_hw_gains.yaml` | hardware | gain overrides loaded after the shared gains |
 | `config/*/x500*` | x500 SITL | quadrotor |
 
-The hardware launch does NOT load `t2_param.yaml`, so every landing parameter
+The hardware launch does NOT load `t2_param.yaml`: every landing parameter
 missing from `t2_hw_param.yaml` takes its C++ default (`landing_parameters.h`).
+The guidance values that differ from those defaults are therefore repeated in
+`t2_hw_param.yaml`, so both rigs fly the same guidance; keep the two in step.
 
 ## Build and test
 
