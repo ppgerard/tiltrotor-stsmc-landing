@@ -8,7 +8,7 @@
 // assert the properties that make a closed-form rule a rule rather than a loop:
 // the force is CONSERVED, the share is bounded by what the tilt can physically
 // reach, and nothing depends on a previous cycle.
-#include "../include/px4_offboard_lowlevel/controller_base.h"
+#include "px4_offboard_lowlevel/control/controller_base.h"
 #include <cstdio>
 #include <cmath>
 

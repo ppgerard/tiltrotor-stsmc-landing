@@ -61,9 +61,9 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
-#include "px4_offboard_lowlevel/camera_extrinsics.h"
-#include "px4_offboard_lowlevel/control_config.h"
-#include "px4_offboard_lowlevel/px4_frame_conversions.h"
+#include "px4_offboard_lowlevel/common/camera_extrinsics.h"
+#include "px4_offboard_lowlevel/common/control_config.h"
+#include "px4_offboard_lowlevel/common/px4_frame_conversions.h"
 
 namespace {
 

@@ -59,12 +59,12 @@
 #include <px4_msgs/msg/vehicle_status.hpp>
 #include <apriltag_msgs/msg/april_tag_detection_array.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
-#include "px4_offboard_lowlevel/camera_extrinsics.h"
-#include "px4_offboard_lowlevel/control_config.h"
-#include "px4_offboard_lowlevel/px4_frame_conversions.h"
-#include "diagnostics_publisher.h"
-#include "relative_state_filter.h"
-#include "reference_model.h"
+#include "px4_offboard_lowlevel/common/camera_extrinsics.h"
+#include "px4_offboard_lowlevel/common/control_config.h"
+#include "px4_offboard_lowlevel/common/px4_frame_conversions.h"
+#include "px4_offboard_lowlevel/landing/diagnostics_publisher.h"
+#include "px4_offboard_lowlevel/landing/relative_state_filter.h"
+#include "px4_offboard_lowlevel/landing/reference_model.h"
 
 using namespace std::chrono_literals;
 

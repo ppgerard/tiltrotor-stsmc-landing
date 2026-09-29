@@ -20,7 +20,7 @@
 //
 // Returns non-zero if any check fails, so it can be a build test.
 
-#include "../include/px4_offboard_lowlevel/controller_base.h"
+#include "px4_offboard_lowlevel/control/controller_base.h"
 
 #include <cmath>
 #include <cstdio>

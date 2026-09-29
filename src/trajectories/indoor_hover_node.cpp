@@ -45,8 +45,8 @@
 #include <px4_msgs/msg/offboard_control_mode.hpp>
 #include <px4_msgs/msg/trajectory_setpoint.hpp>
 
-#include "px4_offboard_lowlevel/control_config.h"
-#include "px4_offboard_lowlevel/px4_frame_conversions.h"
+#include "px4_offboard_lowlevel/common/control_config.h"
+#include "px4_offboard_lowlevel/common/px4_frame_conversions.h"
 
 class IndoorHoverNode : public rclcpp::Node {
  public:

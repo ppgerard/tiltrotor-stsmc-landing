@@ -35,8 +35,8 @@
 #ifndef CONTROLLER_ST_SMC_CONTROLLER_H
 #define CONTROLLER_ST_SMC_CONTROLLER_H
 
-#include "px4_offboard_lowlevel/controller_base.h"
-#include "px4_offboard_lowlevel/sta_reaching_law.h"
+#include "px4_offboard_lowlevel/control/controller_base.h"
+#include "px4_offboard_lowlevel/control/sta_reaching_law.h"
 
 // Classic (2nd-order) Super-Twisting Sliding Mode Controller.
 //

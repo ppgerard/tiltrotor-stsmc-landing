@@ -2,7 +2,7 @@
 // setpoints on "command/trajectory" for the SMC offboard_controller_node to
 // track. Shared tag-fusion/phase logic lives in landing_trajectory_base.h.
 
-#include "landing_trajectory_base.h"
+#include "px4_offboard_lowlevel/landing/landing_trajectory_base.h"
 
 class LandingTrajectoryPublisherNode : public LandingTrajectoryNodeBase {
 public:

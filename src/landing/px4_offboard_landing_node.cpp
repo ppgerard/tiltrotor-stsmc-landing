@@ -8,7 +8,7 @@
 #include <limits>
 #include <px4_msgs/msg/offboard_control_mode.hpp>
 #include <px4_msgs/msg/trajectory_setpoint.hpp>
-#include "landing_trajectory_base.h"
+#include "px4_offboard_lowlevel/landing/landing_trajectory_base.h"
 
 class Px4OffboardLandingNode : public LandingTrajectoryNodeBase {
 public:

@@ -32,7 +32,7 @@
  *
  ****************************************************************************/
 
-#include "../include/px4_offboard_lowlevel/smc_controller.h"
+#include "px4_offboard_lowlevel/control/smc_controller.h"
 #include "rclcpp/rclcpp.hpp"
 #include <cmath>
 #include <eigen3/Eigen/Geometry>

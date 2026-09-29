@@ -35,7 +35,7 @@
 #ifndef CONTROLLER_SMC_CONTROLLER_H
 #define CONTROLLER_SMC_CONTROLLER_H
 
-#include "px4_offboard_lowlevel/controller_base.h"
+#include "px4_offboard_lowlevel/control/controller_base.h"
 
 class SmcController : public ControllerBase {
 public:

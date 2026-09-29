@@ -24,7 +24,7 @@
 //
 // Returns non-zero if any check fails, so it can be a build test.
 
-#include "../include/px4_offboard_lowlevel/sta_reaching_law.h"
+#include "px4_offboard_lowlevel/control/sta_reaching_law.h"
 
 #include <cmath>
 #include <cstdio>

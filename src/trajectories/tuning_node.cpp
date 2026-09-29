@@ -39,33 +39,33 @@
 #include <cmath>
 #include "rclcpp/rclcpp.hpp"
 #include "trajectory_msgs/msg/multi_dof_joint_trajectory_point.hpp"
-#include "px4_offboard_lowlevel/control_config.h"
+#include "px4_offboard_lowlevel/common/control_config.h"
+#include <tf2/LinearMath/Quaternion.h>
 
 using namespace std::chrono_literals;
 
-class CirclePublisherNode : public rclcpp::Node {
+class StepsPublisherNode : public rclcpp::Node {
 public:
-  CirclePublisherNode() : Node("circle_publisher") {
+  StepsPublisherNode() : Node("steps_publisher") {
     publisher_ = this->create_publisher<trajectory_msgs::msg::MultiDOFJointTrajectoryPoint>("command/trajectory", 10);
 
     timer_ = this->create_wall_timer(std::chrono::duration<double>(px4_offboard::kControlPeriodSeconds),
-                                     std::bind(&CirclePublisherNode::publishCircleTrajectory, this));
+                                     std::bind(&StepsPublisherNode::publishTuningSteps, this));
   }
 
 private:
-  void publishCircleTrajectory() {
-    static double angle = 0.0;
+  void publishTuningSteps() {
     
-    // Trajectory parameters
-    double radius = 2.0;        // meters
-    double altitude = 2.0;      // meters
-    double angle_rate = 0.3;    // rad/s (angular velocity)
-    double dt = px4_offboard::kControlPeriodSeconds;  // seconds (publishing rate)
-    
-    // Derived quantities (dependent on above)
-    double angle_increment = angle_rate * dt;  // rad per step
-    double linear_speed = radius * angle_rate;  // m/s
-    double centripetal_accel = angle_rate * angle_rate;  // m/s² magnitude
+    double x_step = 1.5;  // m
+    double y_step = 0.0;  // m
+    double z_step = 3.0;  // m
+    double pitch_step = 0.0; // rad
+    double roll_step = 0.0;  // rad
+    double yaw_step = 0.0;   // rad
+
+    // Convert Euler angles to quaternion
+    tf2::Quaternion q;
+    q.setRPY(roll_step, pitch_step, yaw_step);
 
     trajectory_msgs::msg::MultiDOFJointTrajectoryPoint traj_point;
     traj_point.time_from_start.sec = 0;
@@ -74,38 +74,37 @@ private:
     // Resize vectors for single DOF
     traj_point.transforms.resize(1);
     traj_point.velocities.resize(1);
-    traj_point.accelerations.resize(1);
+    // traj_point.accelerations.resize(1);
 
-    // Position: circular path in x-y plane
-    traj_point.transforms[0].translation.x = radius * cos(angle);
-    traj_point.transforms[0].translation.y = radius * sin(angle);
-    traj_point.transforms[0].translation.z = altitude;
+    // Position
+    traj_point.transforms[0].translation.x = x_step;
+    traj_point.transforms[0].translation.y = y_step;
+    traj_point.transforms[0].translation.z = z_step;
 
-    // Orientation: neutral (identity quaternion)
-    traj_point.transforms[0].rotation.x = 0.0;
-    traj_point.transforms[0].rotation.y = 0.0;
-    traj_point.transforms[0].rotation.z = 0.0;
-    traj_point.transforms[0].rotation.w = 1.0;
+    // Orientation
+    traj_point.transforms[0].rotation.x = q.x();
+    traj_point.transforms[0].rotation.y = q.y();
+    traj_point.transforms[0].rotation.z = q.z();
+    traj_point.transforms[0].rotation.w = q.w();
 
-    // Velocity: tangent to circle (perpendicular to radius)
-    traj_point.velocities[0].linear.x = -linear_speed * sin(angle);
-    traj_point.velocities[0].linear.y = linear_speed * cos(angle);
+    // Velocity
+    traj_point.velocities[0].linear.x = 0.0;
+    traj_point.velocities[0].linear.y = 0.0;
     traj_point.velocities[0].linear.z = 0.0;
-    traj_point.velocities[0].angular.x = 0.0;
-    traj_point.velocities[0].angular.y = 0.0;
-    traj_point.velocities[0].angular.z = 0.0;
+    // traj_point.velocities[0].angular.x = 0.0;
+    // traj_point.velocities[0].angular.y = 0.0;
+    // traj_point.velocities[0].angular.z = 0.0;
 
-    // Acceleration: centripetal (points toward center, perpendicular to velocity)
-    traj_point.accelerations[0].linear.x = -radius * centripetal_accel * cos(angle);
-    traj_point.accelerations[0].linear.y = -radius * centripetal_accel * sin(angle);
-    traj_point.accelerations[0].linear.z = 0.0;
-    traj_point.accelerations[0].angular.x = 0.0;
-    traj_point.accelerations[0].angular.y = 0.0;
-    traj_point.accelerations[0].angular.z = 0.0;
+    // Acceleration
+    // traj_point.accelerations[0].linear.x = 0.0;
+    // traj_point.accelerations[0].linear.y = 0.0;
+    // traj_point.accelerations[0].linear.z = 0.0;
+    // traj_point.accelerations[0].angular.x = 0.0;
+    // traj_point.accelerations[0].angular.y = 0.0;
+    // traj_point.accelerations[0].angular.z = 0.0;
 
     publisher_->publish(traj_point);
 
-    angle += angle_increment;  // Update angle based on rate
   }
 
   rclcpp::Publisher<trajectory_msgs::msg::MultiDOFJointTrajectoryPoint>::SharedPtr publisher_;
@@ -114,7 +113,7 @@ private:
 
 int main(int argc, char **argv) {
   rclcpp::init(argc, argv);
-  auto node = std::make_shared<CirclePublisherNode>();
+  auto node = std::make_shared<StepsPublisherNode>();
   rclcpp::spin(node);
   rclcpp::shutdown();
   return 0;

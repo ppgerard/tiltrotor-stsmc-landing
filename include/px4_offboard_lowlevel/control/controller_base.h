@@ -39,8 +39,8 @@
 
 #include <eigen3/Eigen/Eigen>
 
-#include "px4_offboard_lowlevel/control_config.h"
-#include "px4_offboard_lowlevel/sta_reaching_law.h"
+#include "px4_offboard_lowlevel/common/control_config.h"
+#include "px4_offboard_lowlevel/control/sta_reaching_law.h"
 
 namespace px4_offboard {
 

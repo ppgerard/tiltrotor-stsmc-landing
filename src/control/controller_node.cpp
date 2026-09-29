@@ -32,10 +32,10 @@
  *
  ****************************************************************************/
 
-#include "px4_offboard_lowlevel/controller_node.h"
+#include "px4_offboard_lowlevel/control/controller_node.h"
 
 #include <algorithm>
-#include "px4_offboard_lowlevel/qp_allocator.h"
+#include "px4_offboard_lowlevel/control/qp_allocator.h"
 
 namespace {
 constexpr double kDegToRad = M_PI / 180.0;

@@ -37,7 +37,7 @@
 
 #include "rclcpp/rclcpp.hpp"
 
-#include "px4_offboard_lowlevel/qp_allocator.h"
+#include "px4_offboard_lowlevel/control/qp_allocator.h"
 
 #include <px4_msgs/msg/offboard_control_mode.hpp>
 #include <px4_msgs/msg/vehicle_odometry.hpp>
@@ -56,10 +56,10 @@
 #include <memory>
 #include <vector>
 
-#include "px4_offboard_lowlevel/controller_base.h"
-#include "px4_offboard_lowlevel/px4_frame_conversions.h"
-#include "px4_offboard_lowlevel/smc_controller.h"
-#include "px4_offboard_lowlevel/st_smc_controller.h"
+#include "px4_offboard_lowlevel/control/controller_base.h"
+#include "px4_offboard_lowlevel/common/px4_frame_conversions.h"
+#include "px4_offboard_lowlevel/control/smc_controller.h"
+#include "px4_offboard_lowlevel/control/st_smc_controller.h"
 
 #include <chrono>
 using namespace std::chrono_literals;

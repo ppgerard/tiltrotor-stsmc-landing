@@ -1,6 +1,6 @@
 // Offline checks for the constrained allocator. No simulator, no ROS.
 //   ./qp_allocator_test   -- prints a table, returns non-zero if any check fails
-#include "../include/px4_offboard_lowlevel/qp_allocator.h"
+#include "px4_offboard_lowlevel/control/qp_allocator.h"
 #include <cstdio>
 #include <cmath>
 

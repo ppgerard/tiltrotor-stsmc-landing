@@ -14,7 +14,7 @@
 //
 // Returns non-zero if any check fails, so it can be a build test.
 
-#include "../src/TrajectoryPublishers/relative_state_filter.h"
+#include "px4_offboard_lowlevel/landing/relative_state_filter.h"
 
 #include <cmath>
 #include <cstdio>

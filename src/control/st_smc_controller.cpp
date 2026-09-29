@@ -33,8 +33,8 @@
  ****************************************************************************/
 
 #include <algorithm>
-#include "../include/px4_offboard_lowlevel/st_smc_controller.h"
-#include "../include/px4_offboard_lowlevel/sta_reaching_law.h"
+#include "px4_offboard_lowlevel/control/st_smc_controller.h"
+#include "px4_offboard_lowlevel/control/sta_reaching_law.h"
 #include "rclcpp/rclcpp.hpp"
 #include <cmath>
 #include <eigen3/Eigen/Geometry>
