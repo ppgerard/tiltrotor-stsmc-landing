@@ -32,80 +32,44 @@
  *
  ****************************************************************************/
 
+// steps_publisher_node (trajectory:=tuning): a CONSTANT setpoint at
+// [1.5, 0, 3.0] m with zero velocity, for gain tuning and chattering
+// measurements in a settled hover.
+//
+// It deliberately publishes NO accelerations field, so the controller's
+// reference acceleration is identically zero: that is what makes this rig the
+// reference-chain-free control for the landing rig.
+//
 // Inspired by https://github.com/Jaeyoung-Lim/mavros_controllers
 
 #include <chrono>
 #include <memory>
-#include <cmath>
+
+#include "px4_offboard_lowlevel/common/control_config.h"
 #include "rclcpp/rclcpp.hpp"
 #include "trajectory_msgs/msg/multi_dof_joint_trajectory_point.hpp"
-#include "px4_offboard_lowlevel/common/control_config.h"
-#include <tf2/LinearMath/Quaternion.h>
-
-using namespace std::chrono_literals;
 
 class StepsPublisherNode : public rclcpp::Node {
 public:
   StepsPublisherNode() : Node("steps_publisher") {
     publisher_ = this->create_publisher<trajectory_msgs::msg::MultiDOFJointTrajectoryPoint>("command/trajectory", 10);
-
     timer_ = this->create_wall_timer(std::chrono::duration<double>(px4_offboard::kControlPeriodSeconds),
-                                     std::bind(&StepsPublisherNode::publishTuningSteps, this));
+                                     std::bind(&StepsPublisherNode::publishSetpoint, this));
   }
 
 private:
-  void publishTuningSteps() {
-    
-    double x_step = 1.5;  // m
-    double y_step = 0.0;  // m
-    double z_step = 3.0;  // m
-    double pitch_step = 0.0; // rad
-    double roll_step = 0.0;  // rad
-    double yaw_step = 0.0;   // rad
-
-    // Convert Euler angles to quaternion
-    tf2::Quaternion q;
-    q.setRPY(roll_step, pitch_step, yaw_step);
-
-    trajectory_msgs::msg::MultiDOFJointTrajectoryPoint traj_point;
-    traj_point.time_from_start.sec = 0;
-    traj_point.time_from_start.nanosec = 0;
-
-    // Resize vectors for single DOF
-    traj_point.transforms.resize(1);
-    traj_point.velocities.resize(1);
-    // traj_point.accelerations.resize(1);
-
-    // Position
-    traj_point.transforms[0].translation.x = x_step;
-    traj_point.transforms[0].translation.y = y_step;
-    traj_point.transforms[0].translation.z = z_step;
-
-    // Orientation
-    traj_point.transforms[0].rotation.x = q.x();
-    traj_point.transforms[0].rotation.y = q.y();
-    traj_point.transforms[0].rotation.z = q.z();
-    traj_point.transforms[0].rotation.w = q.w();
-
-    // Velocity
-    traj_point.velocities[0].linear.x = 0.0;
-    traj_point.velocities[0].linear.y = 0.0;
-    traj_point.velocities[0].linear.z = 0.0;
-    // traj_point.velocities[0].angular.x = 0.0;
-    // traj_point.velocities[0].angular.y = 0.0;
-    // traj_point.velocities[0].angular.z = 0.0;
-
-    // Acceleration
-    // traj_point.accelerations[0].linear.x = 0.0;
-    // traj_point.accelerations[0].linear.y = 0.0;
-    // traj_point.accelerations[0].linear.z = 0.0;
-    // traj_point.accelerations[0].angular.x = 0.0;
-    // traj_point.accelerations[0].angular.y = 0.0;
-    // traj_point.accelerations[0].angular.z = 0.0;
-
-    publisher_->publish(traj_point);
-
+  void publishSetpoint() {
+    trajectory_msgs::msg::MultiDOFJointTrajectoryPoint point;
+    point.transforms.resize(1);
+    point.velocities.resize(1);
+    point.transforms[0].translation.x = kSetpoint[0];
+    point.transforms[0].translation.y = kSetpoint[1];
+    point.transforms[0].translation.z = kSetpoint[2];
+    point.transforms[0].rotation.w = 1.0;  // yaw 0
+    publisher_->publish(point);
   }
+
+  static constexpr double kSetpoint[3] = {1.5, 0.0, 3.0};  // [m], world ENU
 
   rclcpp::Publisher<trajectory_msgs::msg::MultiDOFJointTrajectoryPoint>::SharedPtr publisher_;
   rclcpp::TimerBase::SharedPtr timer_;
@@ -113,8 +77,7 @@ private:
 
 int main(int argc, char **argv) {
   rclcpp::init(argc, argv);
-  auto node = std::make_shared<StepsPublisherNode>();
-  rclcpp::spin(node);
+  rclcpp::spin(std::make_shared<StepsPublisherNode>());
   rclcpp::shutdown();
   return 0;
 }

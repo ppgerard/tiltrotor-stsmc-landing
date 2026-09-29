@@ -100,7 +100,8 @@ if(BUILD_TESTING)
       tilt_split_test
       qp_allocator_test
       reference_model_test
-      relative_state_filter_test)
+      relative_state_filter_test
+      contact_detector_test)
     add_executable(${_t} test/${_t}.cpp)
     target_link_libraries(${_t} Eigen3::Eigen)
     add_test(NAME ${_t} COMMAND ${_t})
