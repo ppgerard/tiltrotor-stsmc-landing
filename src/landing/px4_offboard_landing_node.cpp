@@ -1,14 +1,18 @@
-// AprilTag landing trajectory node that bypasses the SMC controller and
-// publishes PX4 OffboardControlMode/TrajectorySetpoint directly, for
-// baseline/comparison testing against the SMC-controlled landing path.
-// Shared tag-fusion/phase logic lives in landing_trajectory_base.h.
+// px4_offboard_landing_node: the same landing guidance, but the setpoints go
+// straight to PX4's own position controller (OffboardControlMode position +
+// TrajectorySetpoint) instead of through offboard_controller_node. The PX4
+// baseline arm of every comparison.
 
+#include <chrono>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <px4_msgs/msg/offboard_control_mode.hpp>
 #include <px4_msgs/msg/trajectory_setpoint.hpp>
+#include "px4_offboard_lowlevel/common/px4_frame_conversions.h"
 #include "px4_offboard_lowlevel/landing/landing_trajectory_base.h"
+
+using namespace std::chrono_literals;
 
 class Px4OffboardLandingNode : public LandingTrajectoryNodeBase {
 public:

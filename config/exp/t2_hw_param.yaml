@@ -284,7 +284,6 @@
       # which is the Gazebo name and would have failed every lookup silently.
       camera_frame_id: "camera"
       platform_frame_id: "platform"
-      world_frame_id: "world"
       camera_offset_body:
         x: 0.0
         y: 0.0

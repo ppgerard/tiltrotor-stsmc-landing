@@ -5,11 +5,8 @@
 // PLATFORM, updated directly from AprilTag corner pixels.
 //
 // It knows nothing about ROS, PX4, tf2 or AprilTag messages: numbers in, numbers
-// out. That is what makes it testable without a simulator
-// (test/relative_state_filter_test.cpp runs the consistency checks offline in a
-// second), and what lets it run alongside the complementary filter it is meant to
-// replace, so both can be scored against groundtruth in the SAME flight rather
-// than across two runs in different wind.
+// out, which is what makes it testable offline (test/relative_state_filter_test.cpp).
+// RelativeStateEstimator is the ROS front-end that feeds it.
 //
 //   x = [ p_rel (3)   vehicle body origin relative to the platform origin, world axes [m]
 //         v_rel (3)   its derivative; on a static pad, the vehicle velocity   [m/s]
@@ -17,81 +14,35 @@
 //         b_v   (3)   bias on the navigation velocity measurement             [m/s]
 //         b_cam (3)   error in the camera's mounting offset, body axes         [m] ]
 //
-// b_cam is the calibration the filter used to ASSUME. r_camera_body is read off
-// the airframe (or, here, the SDF) and is never exactly right; the error is fixed
-// in metres, so in pixels it grows as 1/range -- 2 px at 3 m and 36 px at 0.3 m
-// for a single centimetre. That is why it was worth an inflated R term
-// (extrinsic_sigma) and why the inflation hurt most near the ground, discounting
-// the tag in the one phase with no other lateral reference.
+// b_cam: a fixed metric mounting error is a pixel error that grows as 1/range,
+// so it hurts most near the ground. Only its boresight (z) component is
+// observable on a landing -- the rangefinder pins altitude independently -- so
+// by default only z is estimated (camera_bias_sigma_xy 0).
 //
-// Estimating it moves that uncertainty from R into P, where it belongs: it is one
-// unknown constant, not fresh noise on every frame. It is observable for exactly
-// the reason it hurts -- a descent sweeps the range by 10x, and a fixed metric
-// offset changes its pixel signature across that sweep while a genuine position
-// error does not. It is also expressed in BODY axes, so any yaw the vehicle turns
-// separates it further from p_rel, which lives in world axes.
+// b_v: EKF2's velocity error is slowly drifting, not white. It is implemented
+// and OFF by default (velocity_bias_noise_density 0): in flight the terminal
+// phase got worse with it, because near the ground the tag is discounted and a
+// learned bias is then integrated as truth.
 //
-// b_v is a MEASUREMENT bias, not a force: it is what EKF2's velocity is wrong by,
-// which is a slowly drifting quantity rather than white noise. It is NOT f_ext --
-// that is an unmodelled input to the DYNAMICS and needs a specific-force input
-// this filter is not given (roadmap item 8). The two look alike and sit on
-// opposite sides of the filter.
+// WHY PIXELS RATHER THAN THE PnP POSE. Pixel noise is roughly constant and
+// isotropic, so the range scaling falls out of the projection Jacobian instead
+// of being asserted in an invented R(range, angle); the planar ambiguity of a
+// near-planar target never arises because no pose is resolved; and a partially
+// visible board still contributes one pair of rows per corner.
 //
-// Modelling it replaces a fudge. Fusing a time-correlated velocity error at 50 Hz
-// as if it were white drives the velocity covariance almost to zero, and the
-// position covariance then grows far more slowly than the estimate really drifts.
-// The previous compromise was an extra random walk laid directly on position,
-// which grows as sqrt(t) where a real drifting bias grows LINEARLY -- so no single
-// value was right both while the tag was visible and through a loss of it. With
-// the bias as a state the uncertainty reaches position through the integration and
-// comes out the right shape, with nothing to retune per outage length.
-//
-// f_ext (§05 / roadmap item 8) and the camera boresight bias are deliberately
-// left out until this much is consistent: every extra state is another thing
-// that can absorb an error that belongs somewhere else, and a filter whose NIS
-// does not match its covariance cannot tell you which.
-//
-// WHY PIXELS RATHER THAN THE PnP POSE
-//
-// A pose measurement forces an invented R(range, viewing angle): pose noise is
-// neither constant nor isotropic, it grows with range in the along-axis
-// direction and depends on how obliquely the board is seen, so any R written for
-// it is a fit. Pixel noise really is roughly constant and isotropic (~0.5-1 px,
-// and measurable from reprojection residuals), and the range scaling then falls
-// out of the projection Jacobian instead of being asserted. It also removes the
-// planar ambiguity structurally rather than filtering around it -- the ambiguity
-// is a property of resolving a POSE from a near-planar target, and no pose is
-// resolved here -- degrades gracefully when only part of the board is visible
-// (each corner is its own two rows), and lets a tag too small for a stable pose
-// still contribute what it does know.
-//
-// WHAT THE §03 DEFECTS WERE, AND WHERE THEY ARE FIXED HERE
-//
-//  - Stale measurements applied as current (P0). A tag measurement is 40-100 ms
-//    old by the time it is processed; forming its innovation against the state
-//    NOW makes the lag look like innovation and biases the estimate along the
-//    direction of travel. Fixed by a ring buffer of states and events
-//    (history_): a measurement stamped t_m rewinds the filter to t_m, applies
-//    the update there, and replays everything that has happened since. Replay is
-//    exact -- no Larsen-style approximation -- because with 7 states and ~100 ms
-//    of 100 Hz events it costs microseconds, and an exact rewind is one less
-//    thing to blame when the NIS statistics come out wrong.
-//
-//  - Fixed gain, no outlier rejection, no confidence. fusion_alpha_ = 0.1 was
-//    constant while tag noise grows with range; here the gain is P H' S^-1, the
-//    chi-squared gate comes free from S, and the covariance is the confidence
-//    signal the descent gate (§06) and the failsafe (§07) both want.
+// LATENCY. A measurement stamped t_m rewinds the filter to t_m, is applied
+// there, and every event since is replayed (a ring buffer of states and events).
+// The replay is exact.
 //
 // CONVENTIONS
 //   - Time is a plain double in seconds on a single monotonic clock. The caller
-//     is responsible for putting measurement stamps on that clock; the filter
-//     only ever compares times it has been given.
-//   - Rotations follow the rest of this package: R_world_body maps body (FLU) to
-//     world (ENU), R_body_camera maps camera optical to body.
-//   - The platform frame is the one the detector's object points are written in
-//     (see pose_estimation.cpp): x/y in the marker plane, z up out of it, origin
-//     at the platform centre. psi_pf is its yaw in world axes, so a corner at
-//     platform coordinates c sits at Rz(psi_pf) * c in world axes.
+//     puts measurement stamps on that clock.
+//   - R_world_body maps body (FLU) to world (ENU); R_body_camera maps camera
+//     optical to body.
+//   - The platform frame is the one the detector's object points are written in:
+//     x/y in the marker plane, z up, origin at the platform centre. psi_pf is its
+//     yaw in world axes, so a corner at platform coordinates c sits at
+//     Rz(psi_pf) * c in world axes.
 
 #include <algorithm>
 #include <cmath>
@@ -122,8 +73,7 @@ struct CameraIntrinsics {
 // is exactly why partial visibility degrades gracefully.
 //
 // The attitude is the vehicle attitude AT THE MEASUREMENT'S OWN TIMESTAMP, not
-// the latest available (item 3's lesson; see attitudeAt() in
-// landing_trajectory_base.h). The extrinsics are passed in rather than
+// the latest available (see AttitudeHistory). The extrinsics are passed in rather than
 // configured so that the filter has no calibration state of its own.
 struct CornerObservation {
   std::vector<Eigen::Vector2d> pixels;
@@ -137,197 +87,6 @@ struct CornerObservation {
     return camera.valid() && !pixels.empty() && pixels.size() == points_platform.size();
   }
 };
-
-// ---- Rangefinder geometry ---------------------------------------------------
-// Where the raw beam becomes an altitude. Kept here, next to the filter and free
-// of ROS, because it is arithmetic with a right answer and it is worth being able
-// to check it offline: the same lever arm was silently zero inside EKF2 for the
-// whole project and cost 14.5 cm of altitude bias before anyone measured it.
-//
-// The beam looks along body -z. With the vehicle tilted, the range it reports is
-// the slant distance, and the sensor is not at the body origin, so
-//
-//     h = range * cos(tilt) - (R_world_body * r_sensor_body)_z
-//
-// where cos(tilt) is just R_world_body(2,2), the world-vertical component of the
-// body z axis. Level, with the mount 0.145 m below the origin, that is
-// range + 0.145 -- which is why the beam reads 0.155 m with the body at 0.30 m,
-// and why it goes blind (0.1 m minimum) at 0.245 m of body height.
-//
-// This assumes flat ground under the vehicle, which is a project constraint (a
-// static, flat pad) rather than an approximation being smuggled in. Off level the
-// assumption decays -- the beam lands somewhere else on the pad -- so the tilt
-// limit below is a real gate, not a formality.
-struct RangeGeometry {
-  Eigen::Vector3d r_sensor_body{0.10, 0.0, -0.145};  // sensor in body FLU [m]
-  double max_tilt = 0.35;      // [rad] beyond ~20 deg the flat-ground assumption goes
-  double sigma_base = 0.02;    // [m]   fixed part of the beam's error
-  double sigma_scale = 0.01;   // [m/m] proportional part, 1% of range
-  double sigma_lever = 0.01;   // [m]   how well the mount position is known
-};
-
-struct RangeAltitude {
-  bool valid = false;
-  double altitude = 0.0;  // [m] body origin above the pad
-  double sigma = 0.0;     // [m] one standard deviation of the above
-  double cos_tilt = 1.0;
-};
-
-// Convert one beam reading into an altitude of the body origin, with its sigma.
-// `attitude_sigma` is the navigation attitude error, which enters because a
-// tilted beam turns attitude error into range error: d(h)/d(tilt) = -range*sin(tilt),
-// zero at level and growing as the vehicle leans, which is exactly the behaviour
-// a fixed sigma would get wrong in both directions.
-inline RangeAltitude rangeToAltitude(double range, const Eigen::Matrix3d &R_world_body,
-                                     const RangeGeometry &geometry, double attitude_sigma) {
-  RangeAltitude result;
-  result.cos_tilt = R_world_body(2, 2);
-  if (!std::isfinite(range) || range <= 0.0 || result.cos_tilt < std::cos(geometry.max_tilt)) {
-    return result;
-  }
-  const double lever_z = (R_world_body * geometry.r_sensor_body)(2);
-  result.altitude = range * result.cos_tilt - lever_z;
-
-  const double sin_tilt =
-      std::sqrt(std::max(0.0, 1.0 - result.cos_tilt * result.cos_tilt));
-  const double beam = geometry.sigma_base + geometry.sigma_scale * range;
-  const double tilt_term = range * sin_tilt * attitude_sigma;
-  result.sigma = std::sqrt(beam * beam + tilt_term * tilt_term +
-                           geometry.sigma_lever * geometry.sigma_lever);
-  result.valid = true;
-  return result;
-}
-
-// The largest body altitude consistent with the beam being INSIDE its minimum
-// range -- i.e. what the silence in the blind zone actually says.
-inline double blindZoneCeiling(double min_range, const Eigen::Matrix3d &R_world_body,
-                               const RangeGeometry &geometry) {
-  const double lever_z = (R_world_body * geometry.r_sensor_body)(2);
-  return min_range * R_world_body(2, 2) - lever_z;
-}
-
-// ---- The tag-loss ladder (roadmap item 5, §07) ------------------------------
-//
-// Kept here, ROS-free and beside the filter, because its inputs ARE the filter's
-// outputs and because a failsafe that can only be exercised by a three-minute
-// SITL flight is a failsafe nobody exercises. The node supplies the numbers; this
-// decides the tier, and test/relative_state_filter_test.cpp checks it in a
-// millisecond.
-//
-// Two of the inputs have no clock equivalent, which is the whole reason item 5
-// was ordered after item 7:
-//
-//   - `age` is the age of the last measurement the chi-squared gate ACCEPTED, so
-//     a stream of REJECTED detections reads as a lost tag rather than a healthy
-//     one. An occlusion and a mis-decode are different failures and a TF
-//     timestamp cannot tell them apart.
-//   - `sigma_xy` says what that staleness is worth in metres. It is compared
-//     against the two lengths that actually bound the decisions being made: the
-//     descent cone at the current height, and the patch of ground the camera can
-//     see from it. A fixed age cannot do that -- the cone runs from 0.95 m at 3 m
-//     to 0.14 m at the commit altitude while sigma grows the same way regardless,
-//     so one number cannot mean the same thing at both ends.
-enum class TagLossTier { kCoast = 0, kHold = 1, kReacquire = 2, kAbort = 3 };
-
-struct TagLossThresholds {
-  double coast_min_seconds = 0.3;   // below this it is a blink; do nothing [s]
-  // Above this, stop descending whatever the cone says. It has to sit BELOW
-  // reacquire_seconds or the Hold rung is unreachable: the ladder would step
-  // straight from Coast to a climb, which is the one response that throws away
-  // the approach's alignment. Caught by the offline case rather than in flight.
-  double coast_max_seconds = 1.0;   // [s]
-  double reacquire_seconds = 1.5;   // §07's climb threshold [s]
-  double abort_seconds = 5.0;       // §07's abort threshold [s]
-  // How much of the covariance to believe. Two sigma, because the covariance is
-  // measured OPTIMISTIC in exactly this regime: the offline blackout case has the
-  // error reaching ~2.1 sigma while dead reckoning, the drift being correlated
-  // where the filter models it as a random walk.
-  double sigma_margin = 2.0;
-  double cone_slope = 0.30;        // [m/m] must match the guidance cone
-  double cone_radius_min = 0.05;   // [m]
-  double footprint_slope = 1.19;   // [m/m] ground radius the camera sees per metre of height
-  // Below this height the ladder cannot escalate past Hold. Both markers leave
-  // the frame in the last ~25 cm of EVERY landing, so the terminal phase is
-  // permanently "tag lost" by construction: a climb there is a manoeuvre in
-  // ground effect on a target that was never going to be visible, and an abort
-  // there throws away a landing that is already all but complete.
-  double no_escalation_below = 0.30;  // [m], the commit altitude
-  int max_attempts = 3;               // §07
-};
-
-struct TagLossInputs {
-  double age = 0.0;         // [s] since the last ACCEPTED measurement; may be infinite
-  double sigma_xy = 0.0;    // [m] estimator XY standard deviation; 0 when unavailable
-  double height = 0.0;      // [m] above the pad
-  double xy_error = 0.0;    // [m] estimated horizontal offset from the pad
-  int attempts_used = 0;    // reacquire climbs already spent this landing
-  bool ever_acquired = false;
-};
-
-inline TagLossTier tagLossTier(const TagLossInputs &in, const TagLossThresholds &t) {
-  // Before the first detection the aircraft is SEARCHING, not coasting: the age
-  // is infinite by construction and the response belongs to the approach phase,
-  // which flies a bounded odometry hold point and looks. Running the ladder here
-  // would abort every ordinary run a few seconds after it started.
-  if (!in.ever_acquired) {
-    return TagLossTier::kCoast;
-  }
-
-  const double height = in.height > 0.0 ? in.height : 0.0;
-  const double cone_radius = t.cone_slope * height + t.cone_radius_min;
-  const double footprint_radius = t.footprint_slope * height;
-  // Where the aircraft might be, rather than where it is claimed to be.
-  const double reach = in.xy_error + t.sigma_margin * in.sigma_xy;
-
-  TagLossTier tier = TagLossTier::kCoast;
-  if (in.age >= t.coast_min_seconds) {
-    // Past a blink. Whether coasting is still safe is a question about the
-    // descent this estimate is steering: keep coasting while the aircraft can
-    // still be asserted, to sigma_margin sigma, to be inside the cone it is
-    // descending through. That tightens on its own as the cone narrows.
-    const bool inside_cone_with_confidence = reach < cone_radius;
-    if (in.age >= t.coast_max_seconds || !inside_cone_with_confidence) {
-      tier = TagLossTier::kHold;
-    }
-  }
-
-  // Climbing only helps when the tag CANNOT be in frame from here. If it is
-  // inside the footprint and simply not being decoded, altitude buys nothing and
-  // the climb costs the approach its alignment.
-  if (tier == TagLossTier::kHold) {
-    const bool out_of_footprint = reach > footprint_radius;
-    if (in.age >= t.reacquire_seconds || out_of_footprint) {
-      tier = TagLossTier::kReacquire;
-    }
-  }
-
-  // Out of climbs is not out of options. This used to read
-  //   kReacquire && (age >= abort_seconds || attempts_used > max_attempts)
-  // which made the ABORT reachable from GEOMETRY alone: an aircraft whose reach
-  // exceeded the footprint escalated Hold -> Reacquire, and an exhausted attempt
-  // budget then turned that into an abort in the same cycle, with the tag as
-  // little as 0.3 s stale. All four hardware landings of 12 Sep ended exactly
-  // that way -- ages 0.3 / 1.0 / 0.3 / 0.3 s against a 5.0 s threshold, so the
-  // clock never came into it -- and one of them was 0.43 m up and 0.07 m off
-  // centre at the time, i.e. thirteen centimetres from committing.
-  //
-  // ABORT is now a decision about TIME only: the tag has genuinely been gone for
-  // abort_seconds. Geometry and the attempt budget still do their jobs -- they
-  // stop the descent and they stop the climbing -- but neither hands the aircraft
-  // to a failsafe on its own. An exhausted budget parks the ladder at Hold, which
-  // keeps this node flying while the tag is still arriving.
-  if (tier == TagLossTier::kReacquire && in.attempts_used > t.max_attempts) {
-    tier = TagLossTier::kHold;
-  }
-  if (tier >= TagLossTier::kHold && in.age >= t.abort_seconds) {
-    tier = TagLossTier::kAbort;
-  }
-
-  if (height < t.no_escalation_below && tier > TagLossTier::kHold) {
-    tier = TagLossTier::kHold;
-  }
-  return tier;
-}
 
 struct RelativeStateFilterConfig {
   // ---- Process noise --------------------------------------------------------

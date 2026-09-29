@@ -1,6 +1,5 @@
-// AprilTag landing trajectory node: publishes MultiDOFJointTrajectoryPoint
-// setpoints on "command/trajectory" for the SMC offboard_controller_node to
-// track. Shared tag-fusion/phase logic lives in landing_trajectory_base.h.
+// landing_trajectory_node: the landing guidance, publishing its setpoints on
+// command/trajectory for offboard_controller_node to track.
 
 #include "px4_offboard_lowlevel/landing/landing_trajectory_base.h"
 
