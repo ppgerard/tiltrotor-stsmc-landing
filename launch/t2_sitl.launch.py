@@ -68,7 +68,7 @@ def generate_launch_description():
                         '(a fixed setpoint, for gain tuning).'),
         DeclareLaunchArgument(
             'controller_type', default_value='smc',
-            description='Control law of offboard_controller_node: smc or stsmc.'),
+            description='Control law of offboard_controller_node: smc, stsmc or indi.'),
         DeclareLaunchArgument(
             'estimator', default_value='ekf',
             description='Estimator the landing guidance steers on: ekf (relative-state EKF on '

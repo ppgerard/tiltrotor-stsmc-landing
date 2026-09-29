@@ -40,6 +40,7 @@
 
 #include "tiltrotor_stsmc_landing/common/control_config.h"
 #include "tiltrotor_stsmc_landing/common/px4_frame_conversions.h"
+#include "tiltrotor_stsmc_landing/control/indi_controller.h"
 #include "tiltrotor_stsmc_landing/control/smc_controller.h"
 #include "tiltrotor_stsmc_landing/control/st_smc_controller.h"
 
@@ -85,6 +86,10 @@ ControllerNode::ControllerNode() : Node("controller_node") {
     controller_type_ = this->get_parameter("controller_type").as_string();
     if (controller_type_ == "stsmc") {
         controller_ = std::make_unique<StSmcController>();
+    } else if (controller_type_ == "indi") {
+        auto indi = std::make_unique<IndiController>();
+        indi_ = indi.get();
+        controller_ = std::move(indi);
     } else {
         if (controller_type_ != "smc") {
             RCLCPP_WARN(this->get_logger(), "Unknown controller_type '%s', falling back to 'smc'.",
@@ -109,6 +114,18 @@ ControllerNode::ControllerNode() : Node("controller_node") {
             command_traj_topic_, 10, std::bind(&ControllerNode::commandTrajectoryCallback, this, _1));
     servos_status_sub_ = this->create_subscription<px4_msgs::msg::ActuatorServos>(
         servos_status_topic_, qos, std::bind(&ControllerNode::servosStatusCallback, this, _1));
+    // INDI's optional measurements, subscribed only when asked for so every other
+    // law subscribes to exactly the topics above.
+    if (indi_ != nullptr && indi_use_px4_omega_dot_) {
+        angular_velocity_sub_ = this->create_subscription<px4_msgs::msg::VehicleAngularVelocity>(
+            "/fmu/out/vehicle_angular_velocity", qos,
+            std::bind(&ControllerNode::angularVelocityCallback, this, _1));
+    }
+    if (indi_ != nullptr && indi_use_px4_accel_) {
+        sensor_combined_sub_ = this->create_subscription<px4_msgs::msg::SensorCombined>(
+            "/fmu/out/sensor_combined", qos,
+            std::bind(&ControllerNode::sensorCombinedCallback, this, _1));
+    }
 
     actuator_motors_publisher_ =
         this->create_publisher<px4_msgs::msg::ActuatorMotors>(actuator_control_topic_, 10);
@@ -176,8 +193,30 @@ void ControllerNode::servosStatusCallback(const px4_msgs::msg::ActuatorServos::S
         std::clamp(static_cast<double>(servos_msg->control[tilt_1_servo_index_]), -1.0, 1.0);
     const double measured_tilt_2_norm =
         std::clamp(static_cast<double>(servos_msg->control[tilt_2_servo_index_]), -1.0, 1.0);
-    allocator_.setMeasuredTilts(allocator_.servoNormToTiltRad(measured_tilt_1_norm),
-                                allocator_.servoNormToTiltRad(measured_tilt_2_norm));
+    measured_tilt_1_rad_ = allocator_.servoNormToTiltRad(measured_tilt_1_norm);
+    measured_tilt_2_rad_ = allocator_.servoNormToTiltRad(measured_tilt_2_norm);
+    allocator_.setMeasuredTilts(measured_tilt_1_rad_, measured_tilt_2_rad_);
+}
+
+// INDI's angular acceleration: PX4 differentiates the gyro at the IMU rate and
+// low-passes it (its rate controller's D-term signal). FRD -> FLU.
+void ControllerNode::angularVelocityCallback(
+    const px4_msgs::msg::VehicleAngularVelocity::SharedPtr msg) {
+    const Eigen::Vector3d omega_dot_B = px4_frames::rotateVectorFromToFRD_FLU(
+        Eigen::Vector3d(msg->xyz_derivative[0], msg->xyz_derivative[1], msg->xyz_derivative[2]));
+    last_omega_dot_us_ = msg->timestamp;
+    indi_->setMeasuredAngularAcceleration(omega_dot_B, true);
+    RCLCPP_INFO_ONCE(get_logger(), "INDI: first angular-acceleration measurement received.");
+}
+
+// INDI's specific force (the accelerometer: excludes gravity, includes the
+// aerodynamic force). FRD -> FLU.
+void ControllerNode::sensorCombinedCallback(const px4_msgs::msg::SensorCombined::SharedPtr msg) {
+    const Eigen::Vector3d a_spf_B = px4_frames::rotateVectorFromToFRD_FLU(Eigen::Vector3d(
+        msg->accelerometer_m_s2[0], msg->accelerometer_m_s2[1], msg->accelerometer_m_s2[2]));
+    last_spf_us_ = msg->timestamp;
+    indi_->setMeasuredSpecificForce(a_spf_B, true);
+    RCLCPP_INFO_ONCE(get_logger(), "INDI: first specific-force measurement received.");
 }
 
 void ControllerNode::vehicleStatusCallback(const px4_msgs::msg::VehicleStatus::SharedPtr status_msg) {
@@ -207,6 +246,10 @@ void ControllerNode::updateControllerOutput() {
         return;
     }
 
+    if (indi_ != nullptr) {
+        updateIndiMeasurements();
+    }
+
     Eigen::VectorXd controller_output;
     Eigen::Quaterniond desired_quaternion;
     controller_->calculateControllerOutput(&controller_output, &desired_quaternion);
@@ -234,6 +277,38 @@ void ControllerNode::updateControllerOutput() {
             publishActuatorServosMsg(allocator_.tilt1(), allocator_.tilt2());
         }
     }
+}
+
+// INDI's measurements go stale, and a received-once latch cannot tell: age each
+// one against the odometry (both PX4 timestamps) and fall back when it lapses.
+// The age is ABSOLUTE because the IMU-rate topics arrive ahead of the EKF's
+// odometry. Which source is in use is reported, since a degraded INDI looks like
+// a working one from outside.
+void ControllerNode::updateIndiMeasurements() {
+    constexpr uint64_t kMaxAgeUs = 100000;   // 10 control cycles
+    const uint64_t now = last_odometry_timestamp_;
+    auto age_us = [](uint64_t a, uint64_t b) { return (a > b) ? (a - b) : (b - a); };
+
+    if (indi_use_px4_omega_dot_) {
+        const bool fresh = last_omega_dot_us_ != 0 && age_us(now, last_omega_dot_us_) < kMaxAgeUs;
+        if (!fresh) {
+            indi_->setMeasuredAngularAcceleration(Eigen::Vector3d::Zero(), false);
+            RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                "INDI: angular-acceleration measurement stale; differentiating the gyro here.");
+        }
+    }
+    if (indi_use_px4_accel_) {
+        const bool fresh = last_spf_us_ != 0 && age_us(now, last_spf_us_) < kMaxAgeUs;
+        if (!fresh) {
+            indi_->setMeasuredSpecificForce(Eigen::Vector3d::Zero(), false);
+            RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                "INDI: specific-force measurement stale; differentiating the velocity here.");
+        }
+    }
+    RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 10000,
+        "INDI measurement sources in use: omega_dot=%s accel=%s",
+        indi_->usingExternalOmegaDot() ? "PX4" : "internal",
+        indi_->usingExternalAccel() ? "PX4" : "internal");
 }
 
 // ---- Publishing ------------------------------------------------------------------

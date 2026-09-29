@@ -66,7 +66,7 @@ inline constexpr double kFextMaxHoverFraction = 0.30;
 
 }  // namespace px4_offboard
 
-// Common base of the position/attitude control laws (SMC, STSMC).
+// Common base of the position/attitude control laws (SMC, STSMC, INDI).
 //
 // It owns what every law shares: the vehicle parameters, the current state and
 // reference, the momentum-based external-force observer, the attitude pipeline
@@ -198,9 +198,11 @@ protected:
     // Thrust is the projection of I_a_d on the CURRENT body z-axis: commanding
     // the norm would over-thrust whenever the attitude lags the desired force
     // direction. The desired attitude has body z along I_a_d and the reference
-    // yaw, then the pitch trim. omega_ref is the finite difference of R_d.
+    // yaw, then the pitch trim. omega_ref is the finite difference of R_d, or of
+    // `rate_attitude` when given (INDI differences the reference's attitude).
     AttitudeCommand commandAttitude(const Eigen::Vector3d &I_a_d,
-                                    Eigen::Quaterniond *desired_quaternion) {
+                                    Eigen::Quaterniond *desired_quaternion,
+                                    const Eigen::Matrix3d *rate_attitude = nullptr) {
         AttitudeCommand cmd;
         cmd.thrust = projectedThrust(I_a_d);
         noteAppliedThrust(cmd.thrust);
@@ -220,16 +222,17 @@ protected:
             cmd.R_d = cmd.R_d * R_pitch;
         }
 
+        const Eigen::Matrix3d &R_rate = rate_attitude ? *rate_attitude : cmd.R_d;
         Eigen::Vector3d omega_ref = Eigen::Vector3d::Zero();
         if (!first_iteration_) {
-            Eigen::Matrix3d R_d_dot = (cmd.R_d - R_d_prev_) / dt_;
+            Eigen::Matrix3d R_d_dot = (R_rate - R_d_prev_) / dt_;
             Eigen::Matrix3d omega_hat =
-                0.5 * (cmd.R_d.transpose() * R_d_dot - R_d_dot.transpose() * cmd.R_d);
+                0.5 * (R_rate.transpose() * R_d_dot - R_d_dot.transpose() * R_rate);
             omega_ref << omega_hat(2, 1), omega_hat(0, 2), omega_hat(1, 0);
         } else {
             first_iteration_ = false;
         }
-        R_d_prev_ = cmd.R_d;
+        R_d_prev_ = R_rate;
 
         cmd.omega_ref = filterReferenceRate(omega_ref);
         omega_ref_last_ = cmd.omega_ref;

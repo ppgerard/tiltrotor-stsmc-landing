@@ -106,3 +106,66 @@
         GEO_KI_x: 0.405
         GEO_KI_y: 0.628
         GEO_KI_z: 0.163
+
+        # ===== INDI (controller_type:=indi) =====
+        # Incremental nonlinear dynamic inversion; see
+        # include/tiltrotor_stsmc_landing/control/indi_controller.h. Gains are in
+        # acceleration units and close both loops at the STSMC's bandwidth:
+        # Kp = Lambda^2, Kd = 2*Lambda; K_R, K_omega = GEO_KR/J, GEO_KW/J.
+        INDI_Kp_x: 2.25
+        INDI_Kp_y: 2.25
+        INDI_Kp_z: 9.00
+        INDI_Kd_x: 3.00
+        INDI_Kd_y: 3.00
+        INDI_Kd_z: 6.00
+        INDI_KR_x: 25.0
+        INDI_KR_y: 25.0
+        INDI_KR_z: 4.0
+        INDI_Kw_x: 8.0
+        INDI_Kw_y: 8.0
+        INDI_Kw_z: 3.2
+        # Synchronisation filters [Hz] (one cutoff per loop, on both the
+        # measurement and the command path; 0.0 = pass-through) and the actuator
+        # lag on the command path [s]. Rotational lag: the rotor time constant.
+        INDI_filter_rot_hz: 8.0
+        INDI_filter_trans_hz: 4.0
+        INDI_filter_order: 2
+        INDI_lag_rot_s: 0.0125
+        INDI_lag_trans_s: 0.20
+        # Bounds: angular acceleration [rad/s^2] (yaw small: it is differential
+        # tilt), rotor force [fraction of hover], stored lean [deg], outer-loop
+        # demand [m/s^2], disturbance the increment may claim [fraction of hover].
+        INDI_alpha_max_x: 10.0
+        INDI_alpha_max_y: 10.0
+        INDI_alpha_max_z: 2.0
+        INDI_thrust_min_fraction: 0.10
+        INDI_thrust_max_fraction: 2.00
+        INDI_max_lean_deg: 35.0
+        INDI_accel_max_xy: 4.0
+        INDI_accel_max_z: 5.0
+        INDI_claim_max_xy: 0.60
+        INDI_claim_max_z: 0.40
+        # Plant-not-answering fallback (on the pad): demand > 1 m/s^2, measured
+        # acceleration < 1 m/s^2, speed < 0.25 m/s, held 0.3 s.
+        INDI_pinned_demand: 1.0
+        INDI_pinned_accel: 1.0
+        INDI_pinned_speed: 0.25
+        INDI_pinned_hold_s: 0.30
+        # Structure. The validated form is INDI in the attitude loop with the PD
+        # outer loop and the observer fed forward (INDI_trans_law pd,
+        # INDI_use_f_ext true). INDI_trans_law sta puts the STSMC's translational
+        # law (the STA_* gains above) outside the INDI attitude loop.
+        # INDI_translational true is the translational increment, which needs
+        # INDI_reference_omega true to be stable here. INDI_rot_law sta adds a
+        # super-twisting term inside the rotational increment.
+        INDI_trans_law: pd
+        INDI_translational: false
+        INDI_reference_omega: false
+        INDI_rotational: true
+        INDI_rot_law: pd
+        INDI_STA_R_w_limit: 2.0
+        INDI_use_f_ext: true
+        # Measurements from PX4 (vehicle_angular_velocity, sensor_combined)
+        # instead of differentiating the odometry here.
+        INDI_px4_omega_dot: true
+        INDI_px4_accel: true

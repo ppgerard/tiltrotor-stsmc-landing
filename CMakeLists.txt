@@ -24,6 +24,7 @@ include_directories(include ${EIGEN3_INCLUDE_DIR})
 add_executable(offboard_controller_node
   src/control/smc_controller.cpp
   src/control/st_smc_controller.cpp
+  src/control/indi_controller.cpp
   src/control/actuator_allocator.cpp
   src/control/controller_node.cpp
   src/control/controller_node_params.cpp
@@ -99,6 +100,13 @@ if(BUILD_TESTING)
     target_link_libraries(${_t} Eigen3::Eigen)
     add_test(NAME ${_t} COMMAND ${_t})
   endforeach()
+
+  # The INDI law is a translation unit; its test links it, and the STSMC law it
+  # is checked against in the kSta case. Both are ROS-free.
+  add_executable(indi_controller_test test/indi_controller_test.cpp
+                 src/control/indi_controller.cpp src/control/st_smc_controller.cpp)
+  target_link_libraries(indi_controller_test Eigen3::Eigen)
+  add_test(NAME indi_controller_test COMMAND indi_controller_test)
 endif()
 
 ament_package()

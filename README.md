@@ -65,6 +65,10 @@ config/  launch/  scripts/
   Lee (2010) attitude errors -> gyroscopic feedforward).
 - **`SmcController`** (`controller_type:=smc`): boundary-layer SMC, the
   comparison baseline.
+- **`IndiController`** (`controller_type:=indi`, this branch only):
+  incremental nonlinear dynamic inversion in the attitude loop, with a PD or
+  super-twisting translational loop (`INDI_trans_law`); see the header for its
+  options. Added after the thesis; used as a baseline in later work.
 - **`StSmcController`** (`controller_type:=stsmc`): super-twisting SMC. The
   translational loop optionally uses a fast-terminal surface and the uniform-STA
   and K4 terms (`sta_reaching_law.h`); the attitude loop is super-twisting or a
@@ -173,7 +177,7 @@ colcon test --packages-select tiltrotor_stsmc_landing && colcon test-result --ve
 Do not build with `--symlink-install` if you swap the installed configuration
 files for experiments: with symlinks, the swap writes into the tracked sources.
 
-The six suites in `test/` are ROS-free and run in seconds without a simulator:
+The seven suites in `test/` (six on `main`, plus the INDI law here) are ROS-free and run in seconds without a simulator:
 reaching law and terminal surface, reference-rate filter, external-force
 observer, reference model, contact detector, and the relative-state filter with
 the rangefinder geometry and the tag-loss ladder.

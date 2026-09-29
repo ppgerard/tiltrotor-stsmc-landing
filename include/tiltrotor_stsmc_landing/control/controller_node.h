@@ -36,7 +36,7 @@
 #define CONTROLLER_CONTROLLER_NODE_H
 
 // offboard_controller_node: tracks the setpoints on command/trajectory with the
-// selected control law (controller_type: smc | stsmc) and commands PX4 in
+// selected control law (controller_type: smc | stsmc | indi) and commands PX4 in
 // offboard DIRECT-ACTUATOR mode (actuator_motors + actuator_servos).
 //
 //   odometry + reference -> control law -> wrench -> ActuatorAllocator -> PX4
@@ -51,6 +51,8 @@
 #include <px4_msgs/msg/actuator_motors.hpp>
 #include <px4_msgs/msg/actuator_servos.hpp>
 #include <px4_msgs/msg/offboard_control_mode.hpp>
+#include <px4_msgs/msg/sensor_combined.hpp>
+#include <px4_msgs/msg/vehicle_angular_velocity.hpp>
 #include <px4_msgs/msg/vehicle_odometry.hpp>
 #include <px4_msgs/msg/vehicle_status.hpp>
 #include <trajectory_msgs/msg/multi_dof_joint_trajectory_point.hpp>
@@ -59,6 +61,8 @@
 
 #include "tiltrotor_stsmc_landing/control/actuator_allocator.h"
 #include "tiltrotor_stsmc_landing/control/controller_base.h"
+
+class IndiController;
 
 class ControllerNode : public rclcpp::Node {
 public:
@@ -71,15 +75,20 @@ private:
     void loadSharedGains();
     void loadStSmcGains();
     void loadSmcGains();
+    void loadIndiGains();
 
     // Callbacks.
     void commandTrajectoryCallback(const trajectory_msgs::msg::MultiDOFJointTrajectoryPoint &msg);
     void vehicleOdometryCallback(const px4_msgs::msg::VehicleOdometry::SharedPtr odom_msg);
     void vehicleStatusCallback(const px4_msgs::msg::VehicleStatus::SharedPtr status_msg);
     void servosStatusCallback(const px4_msgs::msg::ActuatorServos::SharedPtr servos_msg);
+    // INDI's optional measurements (see loadIndiGains()).
+    void angularVelocityCallback(const px4_msgs::msg::VehicleAngularVelocity::SharedPtr msg);
+    void sensorCombinedCallback(const px4_msgs::msg::SensorCombined::SharedPtr msg);
 
     // Control cycle.
     void updateControllerOutput();
+    void updateIndiMeasurements();
 
     // Publishing.
     void publishOffboardControlModeMsg();
@@ -96,6 +105,16 @@ private:
     bool in_sitl_mode_ = true;
     int tilt_1_servo_index_ = 4;
     int tilt_2_servo_index_ = 5;
+
+    // INDI (set only when controller_type is indi; non-owning).
+    IndiController *indi_ = nullptr;
+    bool indi_use_px4_omega_dot_ = false;
+    bool indi_use_px4_accel_ = false;
+    // PX4 timestamps of the last measurement of each kind, for freshness.
+    uint64_t last_omega_dot_us_ = 0;
+    uint64_t last_spf_us_ = 0;
+    double measured_tilt_1_rad_ = 0.0;
+    double measured_tilt_2_rad_ = 0.0;
 
     // State.
     px4_msgs::msg::VehicleStatus current_status_;
@@ -120,6 +139,8 @@ private:
     rclcpp::Subscription<px4_msgs::msg::VehicleOdometry>::SharedPtr vehicle_odometry_sub_;
     rclcpp::Subscription<trajectory_msgs::msg::MultiDOFJointTrajectoryPoint>::SharedPtr command_trajectory_sub_;
     rclcpp::Subscription<px4_msgs::msg::ActuatorServos>::SharedPtr servos_status_sub_;
+    rclcpp::Subscription<px4_msgs::msg::VehicleAngularVelocity>::SharedPtr angular_velocity_sub_;
+    rclcpp::Subscription<px4_msgs::msg::SensorCombined>::SharedPtr sensor_combined_sub_;
 
     // Publishers.
     rclcpp::Publisher<px4_msgs::msg::ActuatorMotors>::SharedPtr actuator_motors_publisher_;
