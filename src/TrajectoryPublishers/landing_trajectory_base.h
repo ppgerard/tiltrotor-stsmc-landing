@@ -1854,7 +1854,8 @@ protected:
     // requires a genuinely fresh tag, so a stale approach can loiter here but can
     // never release the descent.
     Eigen::Vector3d position_error;
-    if (tagIsFresh(phase1_tag_max_age_)) {
+    const bool tag_fresh = tagIsFresh(phase1_tag_max_age_);
+    if (tag_fresh) {
       position_error = phase_1_target_ - landingEstimate();
     } else {
       position_error = phase_1_search_target_ - drone_position_W_;
@@ -1875,16 +1876,19 @@ protected:
       RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
                            "%s (age %.1f s); flying the odometry hold point [%.1f %.1f %.1f] to "
                            "search for it. The descent stays locked until the tag is seen.",
-                           reason, tagAge(), phase_1_target_(0), phase_1_target_(1),
-                           phase_1_target_(2));
+                           reason, tagAge(), phase_1_search_target_(0),
+                           phase_1_search_target_(1), phase_1_search_target_(2));
     }
 
     RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
                          "Phase 1: tag-relative est [%.2f %.2f %.2f], tag age %.2f s, "
-                         "XY error to hold point %.2f m",
+                         "XY error to %s point %.2f m",
                          landingEstimate()(0), landingEstimate()(1),
                          landingEstimate()(2), tagAge(),
-                         (phase_1_target_ - landingEstimate()).head<2>().norm());
+                         tag_fresh ? "hold" : "search",
+                         tag_fresh
+                             ? (phase_1_target_ - landingEstimate()).head<2>().norm()
+                             : (phase_1_search_target_ - drone_position_W_).head<2>().norm());
 
     // Desired velocity proportional to position error
     Eigen::Vector3d desired_velocity = K_p_ * position_error;
