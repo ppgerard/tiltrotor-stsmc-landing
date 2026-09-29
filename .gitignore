@@ -43,9 +43,3 @@ Thumbs.db
 *~
 *.bak
 *.swp
-
-# ======================
-# Spécifique au  projet
-# ======================
-src/controller_backup.cpp
-test/
