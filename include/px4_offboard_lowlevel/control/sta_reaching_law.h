@@ -1,33 +1,26 @@
 /****************************************************************************
- * Super-twisting reaching law: discretisation and the generalised linear terms.
+ * Super-twisting reaching law and sliding surface, shared by both surfaces
+ * (translational and rotational) of StSmcController.
  *
- * ROS-free and Eigen-only, so it is unit-tested offline (see
- * test/sta_reaching_law_test.cpp) rather than by a four-minute flight. Both
- * control laws call it for both surfaces, so the translational and rotational
- * branches cannot drift apart.
+ * ROS-free and Eigen-only, so it is unit-tested offline
+ * (test/sta_reaching_law_test.cpp).
  *
- * Two things are configurable here, and BOTH default to exactly the law that
- * shipped, bit for bit, so each A/Bs against one binary:
+ *   u     = -k1 * phi1(s) + w
+ *   w_dot = -k2 * phi2(s) - k4 * s
  *
- *   1. DISCRETISATION (roadmap item 15). The explicit scheme evaluates sign(s)
- *      at the current sample and integrates w afterwards, so the state that
- *      lands on the surface overshoots it and alternates sign at the sampling
- *      rate. The implicit scheme resolves the switching at the NEXT sample,
- *      which is a scalar equation with a closed-form root here, and lands on
- *      the surface exactly.
+ *   phi1(s) = |s|^1/2 sign(s) + beta |s|^3/2 sign(s)
+ *   phi2(s) = phi1'(s) phi1(s)            (normalised so beta = 0 gives sign(s))
  *
- *   2. LINEAR TERMS (roadmap item 10, generalised STA). k3 and k4 add -k3*s to
- *      the proportional branch and -k4*s to the integral branch. A pure STA has
- *      no linear damping at all -- its only gain near the surface is the sqrt
- *      branch's, which is unbounded as s -> 0 -- and that missing damping is
- *      the signature of a distinct-frequency limit cycle rather than
- *      Nyquist-rate dither.
+ * With k4 = 0 and beta = 0 this is the classical super-twisting algorithm.
  *
- * The value of item 10 is NOT that it quiets the loop by itself. It ADDS gain
- * at the crossover and on its own should make chattering worse. Its value is
- * that the linear term carries the disturbance rejection at moderate |s|, which
- * is what allows k1 -- the gain that sets the incremental gain NEAR the surface,
- * and therefore the chattering -- to come down.
+ *  - beta: uniform / fixed-time STA (Cruz-Zavala, Moreno & Fridman 2010). The
+ *    classical sqrt branch makes little force at moderate |s|, so its secant
+ *    stiffness FALLS with displacement. The |s|^3/2 term restores it far from
+ *    the surface while adding almost nothing near it (its incremental gain
+ *    relative to the sqrt branch is 3*beta*|s|), so the ~11 Hz crossover keeps
+ *    its phase margin.
+ *  - k4: a linear term on the INTEGRAL branch. Its gain falls as 1/omega, so it
+ *    adds stiffness at the outer-loop bandwidth and little at the crossover.
  ****************************************************************************/
 
 #ifndef PX4_OFFBOARD_STA_REACHING_LAW_H
@@ -40,40 +33,18 @@
 
 namespace px4_offboard {
 
-// Per-axis super-twisting gains. k3/k4 are the generalised (linear) terms and
-// are zero for the classical law.
+// Per-axis gains. k4 and beta are zero for the classical law.
 struct StaGains {
-    Eigen::Vector3d k1 = Eigen::Vector3d::Zero();   // sqrt branch
-    Eigen::Vector3d k2 = Eigen::Vector3d::Zero();   // integral branch
-    Eigen::Vector3d k3 = Eigen::Vector3d::Zero();   // linear proportional
-    Eigen::Vector3d k4 = Eigen::Vector3d::Zero();   // linear integral
-    // UNIFORM / FIXED-TIME STA (Cruz-Zavala, Moreno & Fridman 2010). beta adds a
-    // |s|^{3/2} term to the proportional branch and the matching quadratic to the
-    // integral branch. ZERO reproduces the classical law exactly.
-    //
-    // WHY THIS SHAPE. The classical sqrt branch makes very little FORCE at
-    // moderate displacement, so its restoring stiffness FALLS as the error grows
-    // -- measured 3.83 N/m at 5 cm down to 1.11 at 60 cm, against PX4's constant
-    // 7.09. That is backwards for station keeping and is why K1, Lambda, the
-    // adaptive gain and the reference schemes all failed: every one of them
-    // SCALES a curve whose SHAPE is wrong.
-    //
-    // The |s|^{3/2} term fixes the shape where it is wrong and, crucially, leaves
-    // the crossover alone: its incremental gain VANISHES as s -> 0 (d/ds = 1.5*
-    // beta*sqrt|s|) and dominates far out. At |s| = 1e-3 it adds 0.7% of the sqrt
-    // branch's gain; at |s| = 0.9 it adds 600%. That is the opposite of k3, whose
-    // FLAT gain added 2.0 at the 10.7 Hz crossover and cost the phase margin that
-    // made K3 = 6 lose 7 of 12 paired draws once the MC sampled tau.
-    Eigen::Vector3d beta = Eigen::Vector3d::Zero();
+    Eigen::Vector3d k1 = Eigen::Vector3d::Zero();    // sqrt branch
+    Eigen::Vector3d k2 = Eigen::Vector3d::Zero();    // integral (switching) branch
+    Eigen::Vector3d k4 = Eigen::Vector3d::Zero();    // linear term on the integral branch
+    Eigen::Vector3d beta = Eigen::Vector3d::Zero();  // uniform-STA |s|^3/2 coefficient
 };
 
-// Super-twisting integral update w += increment, with the two bounds the plain
-// recursion leaves out: |w| limited per axis, and no integration while the
-// actuators are saturated (conditional integration).
-//
-// Freezing outright would trap the state -- wound up, and unable to unwind for
-// as long as the saturation lasts -- so an increment that shrinks |w| is still
-// applied. Only growth is held back.
+// w += increment, with the two bounds the plain recursion leaves out: |w| is
+// limited per axis, and no integration that GROWS |w| while the actuators are
+// saturated. An increment that shrinks |w| is still applied, so the state can
+// always unwind.
 inline void integrateStaState(Eigen::Vector3d &w, const Eigen::Vector3d &increment,
                               const Eigen::Vector3d &limit, bool saturated) {
     for (int i = 0; i < 3; ++i) {
@@ -85,213 +56,62 @@ inline void integrateStaState(Eigen::Vector3d &w, const Eigen::Vector3d &increme
     }
 }
 
-// Resolve the implicit switching for one axis.
-//
-// The plant seen by the surface is  s_dot = b*u + d,  and implicit Euler on the
-// super-twisting law gives, with  P = s + dt*b*w  the free prediction and
-// sigma = s[k+1]:
-//
-//     sigma = P - dt*b*k1*sqrt(|sigma|)*sign(sigma) - dt^2*b*k2*xi,   xi in Sign(sigma)
-//
-// For sigma > 0 this is a quadratic in v = sqrt(sigma) with one non-negative
-// root; for sigma < 0 it is its mirror. When |P| <= dt^2*b*k2 the only
-// consistent solution is sigma = 0 with xi = P/(dt^2*b*k2): the state lands ON
-// the surface and the selection is linear in P.
-//
-// That linear region is what removes the sampling-rate alternation, and its
-// width is dt^2*b*k2 -- set by the step and the gain, NOT chosen. It is not a
-// boundary layer: a boundary layer is a tuned width that trades accuracy for
-// smoothness, this is the exact solution of the same law at the same gains.
-struct ImplicitSwitch {
-    double sigma;   // the resolved next-sample surface
-    double xi;      // the switching selection, in [-1, 1]
-};
-
-inline ImplicitSwitch resolveImplicitSwitch(double s, double w, double k1, double k2,
-                                            double dt, double b) {
-    const double prediction = s + dt * b * w;
-    const double dead = dt * dt * b * k2;
-    if (dead <= 0.0) {
-        // No integral branch: the sqrt branch alone still has a closed form.
-        const double a = dt * b * k1;
-        const double magnitude = std::abs(prediction);
-        const double root = 0.5 * (-a + std::sqrt(a * a + 4.0 * magnitude));
-        const double sigma = (root > 0.0 ? root * root : 0.0);
-        const double sign = (prediction > 0.0) - (prediction < 0.0);
-        return {sign * sigma, sign};
-    }
-    if (std::abs(prediction) <= dead) {
-        return {0.0, prediction / dead};
-    }
-    const double sign = (prediction > 0.0) - (prediction < 0.0);
-    const double a = dt * b * k1;
-    // |sigma| solves  v^2 + a*v - (|P| - dead) = 0  with v = sqrt(|sigma|) >= 0.
-    const double residual = std::abs(prediction) - dead;
-    const double root = 0.5 * (-a + std::sqrt(a * a + 4.0 * residual));
-    const double sigma = (root > 0.0 ? root * root : 0.0);
-    return {sign * sigma, sign};
-}
-
-// One step of the reaching law. Returns the control u and advances w through
-// integrateStaState(), so the bound and the anti-windup apply identically to
-// every variant.
-//
-// `b` is the control effectiveness per axis (ds/dt per unit u): 1/mass for the
-// translational surface, 1/inertia for the rotational one. It is only read by
-// the implicit scheme -- the explicit one does not need a plant model, which is
-// exactly why it was the starting point.
-//
-// Note the ORDER for the implicit scheme: w is advanced BEFORE u is assembled,
-// so u carries w[k+1]. That removes a full sample of delay from the integral
-// branch, which at a 100 Hz loop is 10 ms -- worth about 40 degrees of phase at
-// the ~11 Hz crossover this airframe oscillates at, and plausibly more valuable
-// here than the overshoot band the scheme was designed to remove.
+// One explicit-Euler step of the reaching law. Returns u, assembled from the
+// CURRENT w, and then advances w through integrateStaState().
 inline Eigen::Vector3d staReachingStep(const Eigen::Vector3d &s,
                                        Eigen::Vector3d &w,
                                        const StaGains &gains,
-                                       const Eigen::Vector3d &b,
                                        const Eigen::Vector3d &w_limit,
                                        bool saturated,
-                                       double dt,
-                                       bool implicit) {
-    Eigen::Vector3d sigma = s;
-    Eigen::Vector3d xi = Eigen::Vector3d::Zero();
+                                       double dt) {
+    Eigen::Vector3d xi;
     for (int i = 0; i < 3; ++i) {
-        if (implicit) {
-            const ImplicitSwitch resolved =
-                resolveImplicitSwitch(s(i), w(i), gains.k1(i), gains.k2(i), dt, b(i));
-            sigma(i) = resolved.sigma;
-            xi(i) = resolved.xi;
-        } else {
-            xi(i) = (s(i) > 0.0) - (s(i) < 0.0);
-        }
+        xi(i) = (s(i) > 0.0) - (s(i) < 0.0);
     }
 
-    // Integral branch: the switching term plus the generalised linear one.
-    // Integral branch: the switching term plus the generalised linear one, and
-    // the uniform STA's matching quadratic. The pairing is not optional --
-    // phi2 = phi1' * phi1 is what keeps the Lyapunov argument intact, exactly as
-    // k1 ~ sqrt(L), k2 ~ L does for the adaptive gain. With beta = 0 the bracket
-    // is 1 and this is bit-exact the classical increment.
+    // Integral branch: the switching term (with the uniform STA's matching
+    // quadratic) plus the linear k4 term. phi2 = phi1' * phi1 is what keeps
+    // the Lyapunov argument intact; with beta = 0 the bracket is exactly 1.
     Eigen::Vector3d xi_uniform = xi;
     for (int i = 0; i < 3; ++i) {
         if (gains.beta(i) != 0.0) {
             const double a = std::abs(s(i)), b2 = gains.beta(i);
-            // phi1'*phi1 / (1/2) , normalised so beta = 0 leaves xi untouched
             xi_uniform(i) = xi(i) * (1.0 + 4.0 * b2 * a + 3.0 * b2 * b2 * a * a);
         }
     }
     const Eigen::Vector3d increment =
         -(gains.k2.cwiseProduct(xi_uniform) + gains.k4.cwiseProduct(s)) * dt;
 
-    if (implicit) {
-        integrateStaState(w, increment, w_limit, saturated);
-    }
-
-    // Proportional branch. The sqrt acts on the RESOLVED surface (which is s
-    // itself under the explicit scheme), the linear term on the measured one:
-    // k3*s is ordinary linear damping and has no discontinuity to resolve.
+    // Proportional branch: phi1(s) = |s|^1/2 sign(s) + beta |s|^3/2 sign(s).
     Eigen::Vector3d u = Eigen::Vector3d::Zero();
     for (int i = 0; i < 3; ++i) {
-        const double magnitude = std::sqrt(std::abs(sigma(i)));
-        const double sign = (sigma(i) > 0.0) - (sigma(i) < 0.0);
-        // phi1(s) = |s|^1/2 sign(s) + beta |s|^3/2 sign(s)
-        const double phi1 = magnitude + gains.beta(i) * magnitude * std::abs(sigma(i));
-        u(i) = -gains.k1(i) * phi1 * sign - gains.k3(i) * s(i) + w(i);
+        const double magnitude = std::sqrt(std::abs(s(i)));
+        const double phi1 = magnitude + gains.beta(i) * magnitude * std::abs(s(i));
+        u(i) = -gains.k1(i) * phi1 * xi(i) + w(i);
     }
 
-    if (!implicit) {
-        integrateStaState(w, increment, w_limit, saturated);
-    }
+    integrateStaState(w, increment, w_limit, saturated);
     return u;
 }
 
-// ===== Barrier-function adaptive gain (option 3) =====
-//
-// ONE scalar is adapted -- a dimensionless disturbance-scale multiplier L >= 1 --
-// and BOTH gains are derived from it as k1 *= sqrt(L), k2 *= L. That pairing is
-// not cosmetic: Levant's conditions are k1 ~ sqrt(L) and k2 ~ L, so scaling the
-// two together is the only way to move the gains and stay on the manifold the
-// convergence proof needs. Adapting k1 alone silently breaks it, which is the
-// commonest way an "adaptive STA" stops being one.
-//
-// L is an ALGEBRAIC function of the surface, not an integrator:
-//
-//     L(sigma) = 1 + kappa * x/(1-x),    x = min(sigma/epsilon, 1-)
-//
-// so it cannot wind up, cannot drift, and cannot overestimate -- the three
-// failure modes of the integrating |s|-driven adaptive laws. It rises only while
-// the surface is actually large and returns to 1 the instant it is not, which is
-// exactly the split this airframe needs: wind is a MATCHED disturbance that more
-// gain rejects, and it drives sigma up; the ct/tau draws are input-gain
-// uncertainty and unmodelled actuator lag, which more gain makes WORSE, and they
-// sit near sigma = 0 where the hand-tuned gains are kept. A fixed gain cannot
-// serve both -- measured, see the project notes.
-//
-// epsilon is a PRESCRIBED BAND: L grows without bound as sigma -> epsilon, so
-// the law spends whatever authority it has to keep the surface inside it.
-// l_max is the hard ceiling that makes that finite, and it belongs to the
-// airframe's real authority -- demanding force the allocation cannot deliver
-// buys nothing and only tilts the commanded attitude further.
-//
-// sigma is a LOW-PASSED |s|. Unfiltered, measurement noise on the surface
-// becomes gain modulation at the same ~11 Hz mode the omega_ref filter exists to
-// remove, so the default cut matches it.
-//
-// l_max <= 1.0 DISABLES it, and the caller then leaves the gains untouched, so
-// the adaptive and fixed-gain laws A/B against ONE BINARY -- the same discipline
-// as STA_implicit and the k3/k4 terms above.
-struct BarrierGain {
-    double l_max = 1.0;       // ceiling on the multiplier; <= 1.0 disables
-    double epsilon = 0.5;     // prescribed band on |s|, in the surface's units
-    double kappa = 0.25;      // barrier strength
-    double filter_hz = 2.0;   // low-pass on |s|; 0.0 passes it through
-    double sigma = 0.0;       // filtered |s| -- the only state this carries
-};
-
-// Advance the filter and return the gain multiplier L in [1, l_max], or -1.0
-// when disabled (so the caller can tell "disabled" from "L = 1" and leave the
-// gain vectors bit-for-bit untouched).
-inline double barrierGainUpdate(BarrierGain &g, double s_norm, double dt) {
-    if (!(g.l_max > 1.0) || !(g.epsilon > 0.0)) {
-        return -1.0;
-    }
-    constexpr double kTwoPi = 6.283185307179586;
-    const double alpha = (g.filter_hz > 0.0)
-                             ? 1.0 - std::exp(-kTwoPi * g.filter_hz * dt)
-                             : 1.0;
-    g.sigma += alpha * (std::abs(s_norm) - g.sigma);
-    const double x = std::min(g.sigma / g.epsilon, 0.999);
-    return std::clamp(1.0 + g.kappa * x / (1.0 - x), 1.0, g.l_max);
-}
-
-// ---- The sliding SURFACE ---------------------------------------------------
-//
-// Everything above acts on the REACHING law: how s is driven to zero. This acts
-// on what s = 0 DEMANDS, which nothing in this project had changed -- the
-// surface has been s = e_v + Lambda*e_p since the beginning.
+// ---- Fast-terminal sliding surface (Yu & Man), XY only ----------------------
 //
 //     s = e_v + Lambda*e_p + gain*|e_p|^gamma*sign(e_p),     0 < gamma < 1
 //
-// Fast terminal (Yu & Man). On the surface the closing velocity is
-// Lambda*e_p + gain*|e_p|^gamma, whose second term has unbounded slope at the
-// origin, so e_p reaches EXACTLY zero in finite time
+// On the surface the closing velocity is Lambda*e_p + gain*|e_p|^gamma, whose
+// second term has unbounded slope at the origin, so e_p reaches zero in finite
+// time
 //
 //     T = ln[(Lambda*e_p0^(1-gamma) + gain)/gain] / (Lambda*(1-gamma))
 //
-// rather than decaying exponentially and never arriving. A blind descent of
-// fixed duration is precisely the case that wants this.
+// instead of decaying exponentially. The boost grows as the error shrinks, the
+// complement of beta, which repairs the far field.
 //
-// The boost GROWS as the error shrinks -- the exact opposite of the classical
-// sqrt reaching law, whose restoring stiffness FALLS with displacement. So this
-// is the complement of the |s|^{3/2} beta term, which repairs the far field.
+// gamma or gain at 0 (or gamma >= 1) returns s unchanged, bit for bit.
 //
-// gamma or gain at 0 returns s UNCHANGED, bit-for-bit.
-//
-// kStaTerminalFloor bounds the term's incremental gain at gain*floor^(gamma-1).
 // Classical terminal SMC is singular because the surface DERIVATIVE carries
-// |e_p|^(gamma-1); this law never differentiates the surface, so that cannot
-// reach the control, and the floor makes the expression well-behaved anyway.
+// |e_p|^(gamma-1). This law never differentiates the surface, and the floor
+// below bounds the term's incremental gain anyway.
 inline constexpr double kStaTerminalFloor = 1e-3;
 
 inline void addTerminalSurface(Eigen::Vector3d &s, const Eigen::Vector3d &e_p,
@@ -304,53 +124,6 @@ inline void addTerminalSurface(Eigen::Vector3d &s, const Eigen::Vector3d &e_p,
         const double a = std::max(std::abs(e), kStaTerminalFloor);
         s(i) += gain * std::pow(a, gamma) * (e < 0.0 ? -1.0 : 1.0);
     }
-}
-
-// ---- Gain scheduling on the DISTURBANCE, not on the surface ----------------
-//
-// `STA_K4` = 2 was measured to RECOVER a draw where the disturbance was large
-// and LOSE one where it was benign -- 11/12 either way, exact paired p = 1.0.
-// That null is not evidence the term is useless; it is the signature of a term
-// that wants to be present in one regime and absent in the other. A schedule is
-// the direct expression of that.
-//
-//     w = clamp((|f_ext_xy| - lo) / (hi - lo), 0, 1)        k4_eff = w * k4
-//
-// SCHEDULED ON f_ext, DELIBERATELY, and not on |s| or on the position error.
-// The barrier adaptation already scales k1/k2 off |s|, which is INSIDE the
-// position loop -- raising gain because the error is large, which raises the
-// error's own dynamics. The observer's estimate is a measurement of the WIND,
-// so scheduling on it adds no term to the loop's own gain map.
-//
-// That exogeneity is not perfect and the filter is why: a momentum observer
-// also sees the aircraft's own acceleration, so a DEPARTING aircraft shows a
-// rising f_ext. Low-passing the schedule variable well below the departure
-// timescale keeps that path from closing -- the schedule tracks the wind the
-// aircraft is flying in, not the excursion it is having.
-//
-// lo/hi come from measurement: at 5 m/s fext_xy runs 1.8-3.8 N (p50) and the
-// 12-draw block is 11/12 WITHOUT k4, so the schedule should be ~off there. At
-// 7.5 m/s it sits at 7.3-9.7 N, where k4 is wanted in full.
-struct GainSchedule {
-    double lo = 0.0;        // [N] at or below this, the scheduled term is OFF
-    double hi = 0.0;        // [N] at or above this, it is at full value
-    double filter_hz = 0.0; // 0 = no filtering; tau must EXCEED the departure
-                            // timescale or the exogeneity argument fails
-    double f_filt = 0.0;    // state
-};
-
-// Returns the multiplier in [0,1], or 1.0 when the schedule is disabled -- so a
-// disabled schedule leaves the gain bit-for-bit as loaded.
-inline double gainScheduleUpdate(GainSchedule &g, double f_ext_xy, double dt) {
-    if (!(g.hi > g.lo)) {
-        return 1.0;
-    }
-    constexpr double kTwoPi = 6.283185307179586;
-    const double alpha = (g.filter_hz > 0.0)
-                             ? 1.0 - std::exp(-kTwoPi * g.filter_hz * dt)
-                             : 1.0;
-    g.f_filt += alpha * (std::abs(f_ext_xy) - g.f_filt);
-    return std::clamp((g.f_filt - g.lo) / (g.hi - g.lo), 0.0, 1.0);
 }
 
 }  // namespace px4_offboard

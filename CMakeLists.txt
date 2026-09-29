@@ -31,7 +31,9 @@ include_directories(
 add_executable(offboard_controller_node
   src/control/smc_controller.cpp
   src/control/st_smc_controller.cpp
+  src/control/actuator_allocator.cpp
   src/control/controller_node.cpp
+  src/control/controller_node_params.cpp
 )
 
 add_executable(circle_trajectory_node 

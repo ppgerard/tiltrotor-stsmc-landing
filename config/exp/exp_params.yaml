@@ -8,7 +8,6 @@
     # THR_MDL_FAC must be 0 (it is, on this vehicle).
     sitl_mode: false
     topics_names:
-      command_pose_topic: "command/pose"
       command_traj_topic: "command/trajectory"
       odometry_topic: "fmu/out/vehicle_odometry"
       # Versioned topic names. px4_msgs and the flashed firmware must agree on
@@ -20,7 +19,6 @@
       status_topic: "/fmu/out/vehicle_status_v1"
       servos_status_topic: "/fmu/out/actuator_servos"
       offboard_control_topic: "/fmu/in/offboard_control_mode"
-      vehicle_command_topic: "/fmu/in/vehicle_command"
       actuator_control_topic: "/fmu/in/actuator_motors"
       # These two were MISSING from this file, which is not a harmless omission:
       # the node declares them with the default string "default", so the tilt

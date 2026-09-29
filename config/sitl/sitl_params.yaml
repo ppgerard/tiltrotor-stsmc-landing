@@ -2,12 +2,10 @@
   ros__parameters:
     sitl_mode: true
     topics_names:
-      command_pose_topic: "command/pose"
       command_traj_topic: "command/trajectory"
       odometry_topic: "fmu/out/vehicle_odometry"
       status_topic: "fmu/out/vehicle_status_v1"
       servos_status_topic: "/fmu/out/actuator_servos"
       offboard_control_topic: "/fmu/in/offboard_control_mode"
-      vehicle_command_topic: "/fmu/in/vehicle_command"
       actuator_control_topic: "/fmu/in/actuator_motors"
       servos_control_topic: "/fmu/in/actuator_servos"
