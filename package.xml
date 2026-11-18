@@ -4,7 +4,8 @@
   <name>tiltrotor_stsmc_landing</name>
   <version>1.0.0</version>
   <description>Sliding-mode control of a PX4 tiltrotor VTOL in offboard direct-actuator mode, and AprilTag precision landing</description>
-  <maintainer email="a.alharbat@saxion.nl">Ayham Alharbat</maintainer>
+  <maintainer email="paul.gerard.1@ens.etsmtl.ca">Paul Gérard</maintainer>
+  <author email="a.alharbat@saxion.nl">Ayham Alharbat (px4-offboard-lowlevel)</author>
   <license>BSD 3-Clause License</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
