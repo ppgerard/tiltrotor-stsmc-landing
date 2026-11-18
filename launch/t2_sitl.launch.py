@@ -1,90 +1,82 @@
+"""T2 in SITL: the controller and a trajectory source. PX4, Gazebo and the
+uXRCE-DDS agent must already be running.
+
+    ros2 launch px4_offboard_lowlevel t2_sitl.launch.py trajectory:=landing \
+        controller_type:=stsmc thesis_config:=stsmc_geometric
+
+thesis_config loads one of the overlays in config/thesis/ after the default
+files, which reproduces the configuration of that arm of the thesis campaigns.
+"""
+
 import os
 
 from ament_index_python.packages import get_package_share_directory
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
-from launch.conditions import IfCondition
-from launch.substitutions import EqualsSubstitution, LaunchConfiguration, NotEqualsSubstitution
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+
+PACKAGE = 'px4_offboard_lowlevel'
+
+
+def _nodes(context):
+    share = get_package_share_directory(PACKAGE)
+    uav = os.path.join(share, 'config', 'uav_parameters', 't2_param.yaml')
+    sitl = os.path.join(share, 'config', 'sitl', 'sitl_params.yaml')
+    gains = os.path.join(share, 'config', 'controller', 'initial_gains_t2.yaml')
+
+    trajectory = context.perform_substitution(LaunchConfiguration('trajectory'))
+    controller_type = context.perform_substitution(LaunchConfiguration('controller_type'))
+    estimator = context.perform_substitution(LaunchConfiguration('estimator'))
+    thesis_config = context.perform_substitution(LaunchConfiguration('thesis_config'))
+
+    overlay = []
+    if thesis_config != 'none':
+        path = os.path.join(share, 'config', 'thesis', thesis_config + '.yaml')
+        if not os.path.isfile(path):
+            raise RuntimeError(f"thesis_config '{thesis_config}': no file {path}")
+        overlay = [path]
+
+    nodes = []
+    # The controller is not launched for px4_landing, which sends setpoints
+    # straight to PX4 (running both would fight for control).
+    if trajectory != 'px4_landing':
+        nodes.append(Node(
+            package=PACKAGE, executable='offboard_controller_node', name='offboard_controller',
+            parameters=[uav, sitl, gains] + overlay + [{'controller_type': controller_type}]))
+    landing = [uav] + overlay + [{'landing_parameters.estimator': estimator}]
+    if trajectory == 'landing':
+        nodes.append(Node(package=PACKAGE, executable='landing_trajectory_node',
+                          name='landing_trajectory_publisher', parameters=landing))
+    elif trajectory == 'px4_landing':
+        nodes.append(Node(package=PACKAGE, executable='px4_offboard_landing_node',
+                          name='px4_offboard_trajectory_publisher', parameters=landing))
+    elif trajectory == 'tuning':
+        nodes.append(Node(package=PACKAGE, executable='steps_publisher_node',
+                          name='steps_publisher'))
+    elif trajectory != 'none':
+        raise RuntimeError(f"trajectory '{trajectory}': expected none, landing, px4_landing or tuning")
+    return nodes
 
 
 def generate_launch_description():
-   config_1 = os.path.join(
-      get_package_share_directory('px4_offboard_lowlevel'),
-      'config', 'uav_parameters',
-      't2_param.yaml'
-      )
-
-   config_2 = os.path.join(
-      get_package_share_directory('px4_offboard_lowlevel'),
-      'config', 'sitl',
-      'sitl_params.yaml'
-      )
-
-   config_3 = os.path.join(
-      get_package_share_directory('px4_offboard_lowlevel'),
-      'config', 'controller',
-      'initial_gains_t2.yaml'
-      )
-
-   trajectory_arg = DeclareLaunchArgument(
-      'trajectory',
-      default_value='none',
-      description='Trajectory publisher to launch alongside the controller: '
-                   'none, landing, px4_landing, tuning'
-   )
-   trajectory = LaunchConfiguration('trajectory')
-
-   controller_type_arg = DeclareLaunchArgument(
-      'controller_type',
-      default_value='smc',
-      description='Control law used by offboard_controller_node: smc or stsmc'
-   )
-   controller_type = LaunchConfiguration('controller_type')
-
-   estimator_arg = DeclareLaunchArgument(
-      'estimator',
-      default_value='ekf',
-      description='Estimator the landing guidance steers on: ekf (relative-state '
-                   'EKF on tag corner pixels, the default), complementary '
-                   '(the older fixed-gain filter) or ekf_pose (the same EKF fed the '
-                   'TF pose, for bring-up). Both estimators run and are published '
-                   'either way.'
-   )
-   estimator = LaunchConfiguration('estimator')
-
-   return LaunchDescription([
-      trajectory_arg,
-      controller_type_arg,
-      estimator_arg,
-      # Controller. Not launched for 'px4_landing', which bypasses it and
-      # sends setpoints straight to PX4 (running both would fight for control).
-      Node(
-         package='px4_offboard_lowlevel',
-         executable='offboard_controller_node',
-         name='offboard_controller',
-         parameters=[config_1, config_2, config_3, {'controller_type': controller_type}],
-         condition=IfCondition(NotEqualsSubstitution(trajectory, 'px4_landing')),
-      ),
-      Node(
-         package='px4_offboard_lowlevel',
-         executable='landing_trajectory_node',
-         name='landing_trajectory_publisher',
-         parameters=[config_1, {'landing_parameters.estimator': estimator}],
-         condition=IfCondition(EqualsSubstitution(trajectory, 'landing')),
-      ),
-      Node(
-         package='px4_offboard_lowlevel',
-         executable='px4_offboard_landing_node',
-         name='px4_offboard_trajectory_publisher',
-         parameters=[config_1, {'landing_parameters.estimator': estimator}],
-         condition=IfCondition(EqualsSubstitution(trajectory, 'px4_landing')),
-      ),
-      Node(
-         package='px4_offboard_lowlevel',
-         executable='steps_publisher_node',
-         name='steps_publisher',
-         condition=IfCondition(EqualsSubstitution(trajectory, 'tuning')),
-      ),
-   ])
+    return LaunchDescription([
+        DeclareLaunchArgument(
+            'trajectory', default_value='none',
+            description='Trajectory source: none, landing, px4_landing or tuning '
+                        '(a fixed setpoint, for gain tuning).'),
+        DeclareLaunchArgument(
+            'controller_type', default_value='smc',
+            description='Control law of offboard_controller_node: smc or stsmc.'),
+        DeclareLaunchArgument(
+            'estimator', default_value='ekf',
+            description='Estimator the landing guidance steers on: ekf (relative-state EKF on '
+                        'the tag corner pixels), complementary (fixed-gain filter on the tag '
+                        'pose) or ekf_pose (the EKF fed the tag pose). All run either way.'),
+        DeclareLaunchArgument(
+            'thesis_config', default_value='none',
+            description='none, stsmc_geometric or stsmc_rotational: an overlay from '
+                        'config/thesis/ loaded after the defaults.'),
+        OpaqueFunction(function=_nodes),
+    ])

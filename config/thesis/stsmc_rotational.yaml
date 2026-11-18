@@ -1,0 +1,25 @@
+# Thesis configuration: super-twisting translational AND attitude laws (the
+# "rotational STSMC" arm of the thesis Monte-Carlo campaigns). An overlay on the default files:
+# load it last, e.g.
+#
+#   ros2 launch px4_offboard_lowlevel t2_sitl.launch.py trajectory:=landing \
+#       controller_type:=stsmc thesis_config:=stsmc_rotational
+#
+# Together with the defaults it reproduces, key for key, the configuration the
+# thesis campaigns flew (tag thesis-campaign).
+/**:
+  ros__parameters:
+    control_gains:
+      geometric_rot: false
+      f_ext_observer_gain: 2.0
+      f_ext_max_fraction_xy: 0.60
+      STA_K4_x: 1.0
+      STA_K4_y: 1.0
+      STA_beta_x: 1.05
+      STA_beta_y: 1.05
+      STA_term_gamma: 0.6
+      STA_term_gain: 0.4526
+    landing_parameters:
+      commit_descent_rate: 1.2
+      commit_max_acceleration_z: 6.0
+      commit_wind_lead: 1.0
