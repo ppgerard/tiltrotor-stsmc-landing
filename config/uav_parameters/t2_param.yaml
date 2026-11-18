@@ -27,26 +27,6 @@
       SIM_GZ_EC_MAX: 1139          # [rad/s] must equal PX4's SIM_GZ_EC_MAX and the model's maxRotVelocity
       SIM_GZ_EC_MIN: 0             # [rad/s] PX4's SIM_GZ_EC_MIN
 
-      # ===== Constrained allocation (control/qp_allocator.h) =====
-      # false = the 3x3 pseudo-inverse with tau_z from differential tilt.
-      qp_allocation: false
-      qp_yaw_weight: 0.25          # yaw is what to give up first under saturation
-      qp_tilt_rate_dps: 90.0       # tilt servo rate, as a constraint
-      qp_rotor_spin_rate: 0.0      # [rad/s] gyroscopic term; 0 disables it
-      # SYMMETRIC control bound on the tilt [deg], not the servo's 90 deg travel
-      # (which let the allocator collapse F_z and lose the aircraft).
-      qp_tilt_limit_deg: 6.5
-      # Objective weights. With the feedback split (qp_tilt_split_deg 0) the F_x
-      # weight is also the gain of that loop: 1.0 is marginal.
-      qp_fx_weight: 1.0
-      qp_fz_weight: 5.0
-      # Closed-form lean/tilt split: common-mode tilt [deg] the law may assign to
-      # body-x force; 0.0 keeps the one-cycle feedback form.
-      qp_tilt_split_deg: 0.0
-      qp_tilt_yaw_reserve_deg: 2.0     # tilt kept for yaw (differential tilt)
-      qp_yaw_tilt_effectiveness: 3.36  # [N m/rad] prices yaw in the split
-      qp_tilt_split_rate_dps: 90.0     # slew the split may assume; 0 removes it
-
     landing_parameters:
       # ===== Reference generator =====
       # Third-order, jerk-limited: a jump in the steering estimate moves the

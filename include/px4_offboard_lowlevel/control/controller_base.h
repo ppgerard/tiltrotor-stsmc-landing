@@ -70,8 +70,7 @@ inline constexpr double kFextMaxHoverFraction = 0.30;
 //
 // It owns what every law shares: the vehicle parameters, the current state and
 // reference, the momentum-based external-force observer, the attitude pipeline
-// (force -> desired attitude -> reference rate -> attitude errors) and the
-// optional lean/tilt split used with the QP allocator. A law only has to turn
+// (force -> desired attitude -> reference rate -> attitude errors). A law only has to turn
 // tracking errors into a desired force I_a_d and attitude errors into a torque.
 class ControllerBase {
 public:
@@ -97,10 +96,6 @@ public:
         omega_ref_filtered_.setZero();
         omega_ref_last_.setZero();
         i_a_d_last_.setZero();
-        served_body_x_ = 0.0;
-        commanded_body_x_ = 0.0;
-        commanded_body_x_prev_ = 0.0;
-        last_tau_z_ = 0.0;
     }
 
     // ---- Vehicle parameters -------------------------------------------------
@@ -173,91 +168,6 @@ public:
         return omega_ref_filtered_;
     }
 
-    // ---- Lean/tilt split (QP allocator only) ---------------------------------
-    //
-    // Both nacelles rotate about body y, so common-mode tilt makes BODY-X force.
-    // With the QP allocator the horizontal demand can be shared between lean
-    // (attitude) and tilt. Two forms exist; the closed form is enabled by a
-    // positive setTiltSplitMaxDeg() and supersedes the feedback form.
-    //
-    //  - closed form: splitTiltShare() decides the tilt's share from the
-    //    demand, this cycle, and hands it to the allocator (commandedBodyX()).
-    //  - feedback form: the allocator reports the body-x force it achieved last
-    //    cycle (setServedBodyX()) and the attitude serves the remainder.
-    void setServedBodyX(double f) { served_body_x_ = f; }
-    double servedBodyX() const { return served_body_x_; }
-    void setTiltSplitMaxDeg(double deg) { tilt_split_max_rad_ = deg * M_PI / 180.0; }
-    // Backward bound; the servo travel is asymmetric ([-7, +90] deg in SITL).
-    // 0 = symmetric.
-    void setTiltSplitMinDeg(double deg) { tilt_split_min_rad_ = deg * M_PI / 180.0; }
-    // Minimum angle kept for differential tilt, which IS the yaw axis here.
-    void setTiltSplitYawReserveDeg(double deg) {
-        tilt_split_yaw_reserve_rad_ = std::fabs(deg) * M_PI / 180.0;
-    }
-    // Torque per radian of differential tilt, to price yaw in the same units.
-    void setYawTiltEffectiveness(double n_per_rad) { yaw_tilt_effectiveness_ = n_per_rad; }
-    // Slew rate the tilt can deliver; 0 disables the rate constraint.
-    void setTiltSplitRateDps(double dps) { tilt_split_rate_rad_per_s_ = dps * M_PI / 180.0; }
-    // Body-x force the closed-form split assigned to the tilt this cycle.
-    double commandedBodyX() const { return commanded_body_x_; }
-    // Desired force in body axes, for the allocator's feedback form.
-    Eigen::Vector3d desiredForceBody() const { return R_B_W_.transpose() * i_a_d_last_; }
-
-    // Divide the horizontal demand between lean and tilt, in closed form. In
-    // the heading-aligned frame only fx is contestable (fy needs roll, fz needs
-    // thrust), so the split is the 1-D constrained problem
-    //
-    //     min (fx - X)^2  s.t.  X in [x_min, x_max],  |X - X_prev| <= dX
-    //
-    // i.e. a clamp. The bounds are what the PAIR of nacelles can hold after the
-    // yaw differential is reserved (X_max = (2/3) fz sin(t), only the two front
-    // rotors tilt), and what the servo can slew to this cycle.
-    Eigen::Vector3d splitTiltShare(const Eigen::Vector3d &I_a_d, double yaw) {
-        commanded_body_x_ = 0.0;
-        if (tilt_split_max_rad_ <= 0.0) { return I_a_d; }
-        const double c = std::cos(yaw), sn = std::sin(yaw);
-        const double fx =  c * I_a_d.x() + sn * I_a_d.y();
-        const double fy = -sn * I_a_d.x() + c * I_a_d.y();
-        const double fz =  I_a_d.z();
-        if (fz <= 0.0) { return I_a_d; }
-
-        // 1. Yaw first: the differential the law's own last yaw torque needs,
-        //    floored at the fixed reserve.
-        const double yaw_half =
-            (yaw_tilt_effectiveness_ > 1e-9)
-                ? std::min(std::fabs(last_tau_z_) / yaw_tilt_effectiveness_,
-                           tilt_split_max_rad_)
-                : tilt_split_yaw_reserve_rad_;
-        const double reserve = std::max(yaw_half, tilt_split_yaw_reserve_rad_);
-
-        // 2. Common-mode angle left each way.
-        const double t_fwd = std::max(0.0, tilt_split_max_rad_ - reserve);
-        const double t_bwd = (tilt_split_min_rad_ < 0.0)
-                                 ? std::min(0.0, tilt_split_min_rad_ + reserve)
-                                 : -t_fwd;
-        double x_max = (2.0 / 3.0) * fz * std::sin(t_fwd);
-        double x_min = (2.0 / 3.0) * fz * std::sin(t_bwd);
-
-        // 3. Rate feasibility: the tilt takes the slow part of fx and the
-        //    attitude the fast remainder.
-        if (tilt_split_rate_rad_per_s_ > 0.0 && dt_ > 0.0) {
-            const double dtilt = tilt_split_rate_rad_per_s_ * dt_;
-            const double t_prev = std::asin(std::max(-1.0, std::min(1.0,
-                                      1.5 * commanded_body_x_prev_ / fz)));
-            const double hi = (2.0 / 3.0) * fz * std::sin(std::min(t_fwd, t_prev + dtilt));
-            const double lo = (2.0 / 3.0) * fz * std::sin(std::max(t_bwd, t_prev - dtilt));
-            x_max = std::min(x_max, hi);
-            x_min = std::max(x_min, lo);
-        }
-        if (x_min > x_max) { x_min = x_max = 0.0; }
-
-        const double X = std::max(x_min, std::min(fx, x_max));
-        commanded_body_x_ = X;
-        commanded_body_x_prev_ = X;
-        const double rx = fx - X;
-        return Eigen::Vector3d(c * rx - sn * fy, sn * rx + c * fy, fz);
-    }
-
     // ---- Diagnostics (read by the node, take part in no computation) --------
     const Eigen::Vector3d &referenceAngularVelocity() const { return omega_ref_last_; }
     const Eigen::Vector3d &desiredAcceleration() const { return i_a_d_last_; }
@@ -282,18 +192,6 @@ protected:
         Eigen::Vector3d e_R_dot;
         Eigen::Vector3d omega_ref_B;  // R^T R_d omega_ref, the reference rate in body axes
     };
-
-    // Hand the attitude only the part of the horizontal demand the tilt is not
-    // serving (see the lean/tilt split above). A no-op by default.
-    Eigen::Vector3d shareForceWithTilt(const Eigen::Vector3d &I_a_d) {
-        if (tilt_split_max_rad_ > 0.0) {
-            return splitTiltShare(I_a_d, r_yaw);
-        }
-        if (served_body_x_ != 0.0) {
-            return I_a_d - R_B_W_ * Eigen::Vector3d(served_body_x_, 0.0, 0.0);
-        }
-        return I_a_d;
-    }
 
     // Desired force -> thrust, desired attitude and filtered reference rate.
     //
@@ -437,17 +335,6 @@ protected:
     bool f_ext_initialised_ = false;
 
     bool actuators_saturated_ = false;
-
-    // Lean/tilt split.
-    double served_body_x_ = 0.0;               // feedback form: body-x the allocator delivered
-    double tilt_split_max_rad_ = 0.0;          // >0 enables the closed form
-    double tilt_split_min_rad_ = 0.0;          // backward bound; 0 = symmetric
-    double tilt_split_yaw_reserve_rad_ = 0.0;  // angle kept for differential (yaw)
-    double yaw_tilt_effectiveness_ = 0.0;      // N.m per rad of differential tilt
-    double tilt_split_rate_rad_per_s_ = 0.0;   // servo slew available to the split
-    double commanded_body_x_ = 0.0;            // body-x the split assigned to the tilt
-    double commanded_body_x_prev_ = 0.0;       // for the rate constraint
-    double last_tau_z_ = 0.0;                  // the law's own yaw demand, last cycle
 
     // Previous desired attitude and first-call guard, for omega_ref.
     Eigen::Matrix3d R_d_prev_ = Eigen::Matrix3d::Identity();

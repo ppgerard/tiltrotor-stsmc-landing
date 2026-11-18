@@ -89,15 +89,10 @@ void ActuatorAllocator::computeAllocationMatrix(double tilt_1_rad, double tilt_2
     }
 }
 
-bool ActuatorAllocator::rotorVelocities(const Eigen::VectorXd &wrench, double body_x_demand,
-                                        Eigen::VectorXd *omega) {
+bool ActuatorAllocator::rotorVelocities(const Eigen::VectorXd &wrench, Eigen::VectorXd *omega) {
     // Every clamp below means the airframe was asked for more than it has; the
     // control law holds its integral states while this is true.
     saturated_ = false;
-
-    if (config_.num_of_arms == 3 && config_.qp_allocation) {
-        return qpRotorVelocities(wrench, body_x_demand, omega);
-    }
 
     if (config_.num_of_arms == 3) {
         Eigen::Vector3d reduced_wrench;
@@ -159,59 +154,9 @@ bool ActuatorAllocator::rotorVelocities(const Eigen::VectorXd &wrench, double bo
     return false;
 }
 
-// Five actuators (3 rotor speeds + 2 tilts) for five demands (tau_xyz, F_x,
-// F_z), with the limits as constraints rather than post-hoc clamps.
-bool ActuatorAllocator::qpRotorVelocities(const Eigen::VectorXd &wrench, double body_x_demand,
-                                          Eigen::VectorXd *omega) {
-    TricopterGeometry g;
-    g.ct = config_.thrust_constant;
-    g.km = config_.moment_constant;
-    g.r0 = Eigen::Vector3d( kTricopterArm1X, -kTricopterArm1Y, 0.0);
-    g.r1 = Eigen::Vector3d( kTricopterArm2X,  kTricopterArm2Y, 0.0);
-    g.r2 = Eigen::Vector3d(-kTricopterArm3X,  0.0,             0.0);
-    g.tilt_axis_to_rotor_z = kTiltAxisToRotorZ;
-    g.spin = Eigen::Vector3d(config_.rotor_yaw_sign[0], config_.rotor_yaw_sign[1],
-                             config_.rotor_yaw_sign[2]);
-    g.rotor_spin_rate = config_.qp_rotor_spin_rate;
-
-    AllocLimits lim;
-    // Rotor ceiling from EC_MAX, the same number the SITL mapping divides by.
-    const double w_ceiling = static_cast<double>(config_.sim_ec_max);
-    lim.w_max = w_ceiling * w_ceiling;
-    // A SYMMETRIC control bound, not the servo's mechanical range: handing the
-    // allocator 90 deg of positive tilt collapses F_z and altitude with it.
-    const double tilt_lim = config_.qp_tilt_limit_deg * kDegToRad;
-    lim.tilt_max = tilt_lim;
-    // Under the closed-form split the backward bound is the servo's own stop.
-    lim.tilt_min = (config_.qp_tilt_split_deg > 0.0) ? config_.tilt_min_deg * kDegToRad : -tilt_lim;
-    lim.dtilt_max = config_.qp_tilt_rate_dps * kDegToRad * kControlPeriodSeconds;
-
-    AllocWeights wt;
-    wt.w_out(2) = config_.qp_yaw_weight;   // yaw is what to give up first
-    wt.w_out(3) = config_.qp_fx_weight;
-    wt.w_out(4) = config_.qp_fz_weight;
-
-    Eigen::Matrix<double, 5, 1> want;
-    want << wrench(0), wrench(1), wrench(2), body_x_demand, wrench(3);
-
-    const auto res = allocate(g, lim, wt, qp_state_, want, 3, kControlPeriodSeconds);
-    qp_state_ = res.x;
-    tilt_1_rad_ = res.x.t0;
-    tilt_1_prev_ = res.x.t0;
-    tilt_2_rad_ = res.x.t1;
-    achieved_body_x_ = res.achieved(3);
-    // Rotor saturation only: a tilt at its limit is the yaw axis and says
-    // nothing about the translational wrench.
-    saturated_ = res.at_limit[0] || res.at_limit[1] || res.at_limit[2];
-    Eigen::Vector3d w = res.x.w.cwiseMax(0.0);
-    *omega = w.cwiseSqrt();
-    return true;
-}
-
-Eigen::VectorXd ActuatorAllocator::throttles(const Eigen::VectorXd &wrench, double body_x_demand,
-                                             bool sitl) {
+Eigen::VectorXd ActuatorAllocator::throttles(const Eigen::VectorXd &wrench, bool sitl) {
     Eigen::VectorXd omega;
-    if (!rotorVelocities(wrench, body_x_demand, &omega)) {
+    if (!rotorVelocities(wrench, &omega)) {
         return Eigen::VectorXd();
     }
     const Eigen::VectorXd ones_temp = Eigen::VectorXd::Ones(omega.size());

@@ -54,39 +54,34 @@ add_executable(px4_offboard_landing_node src/landing/px4_offboard_landing_node.c
 target_link_libraries(px4_offboard_landing_node landing_core)
 ament_target_dependencies(px4_offboard_landing_node rclcpp px4_msgs)
 
-# ---- Perception: the tag as EKF2's external-vision source (indoor, no GNSS) ----
-add_executable(tag_ev_bridge_node src/perception/tag_ev_bridge_node.cpp)
-ament_target_dependencies(tag_ev_bridge_node
-  rclcpp geometry_msgs px4_msgs tf2_ros tf2_geometry_msgs Eigen3)
+# ---- Perception: ground check of the camera extrinsic (commands nothing) -------
+add_executable(extrinsic_check_node src/perception/extrinsic_check_node.cpp)
+ament_target_dependencies(extrinsic_check_node rclcpp geometry_msgs tf2_ros Eigen3)
 
 # ---- Simple trajectory publishers ----------------------------------------------
-add_executable(circle_trajectory_node src/trajectories/circle_trajectory_node.cpp)
-ament_target_dependencies(circle_trajectory_node rclcpp geometry_msgs trajectory_msgs)
 
 # Fixed setpoint for gain tuning and chattering measurements (trajectory:=tuning).
 add_executable(steps_publisher_node src/trajectories/tuning_node.cpp)
 ament_target_dependencies(steps_publisher_node rclcpp trajectory_msgs tf2)
 
 # Bounded hover and step profile for bring-up (SITL and hardware).
-add_executable(indoor_hover_node src/trajectories/indoor_hover_node.cpp)
-ament_target_dependencies(indoor_hover_node rclcpp geometry_msgs trajectory_msgs px4_msgs Eigen3)
+add_executable(hover_node src/trajectories/hover_node.cpp)
+ament_target_dependencies(hover_node rclcpp geometry_msgs trajectory_msgs px4_msgs Eigen3)
 
 install(TARGETS
   offboard_controller_node
   landing_trajectory_node
   px4_offboard_landing_node
-  tag_ev_bridge_node
-  circle_trajectory_node
+  extrinsic_check_node
   steps_publisher_node
-  indoor_hover_node
+  hover_node
   DESTINATION lib/${PROJECT_NAME})
 
 install(PROGRAMS
   scripts/identification.py
-  scripts/visualizer.py
   DESTINATION lib/${PROJECT_NAME})
 
-install(DIRECTORY launch config resource
+install(DIRECTORY launch config
   DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
@@ -97,8 +92,6 @@ if(BUILD_TESTING)
       sta_reaching_law_test
       reference_rate_filter_test
       external_force_observer_test
-      tilt_split_test
-      qp_allocator_test
       reference_model_test
       relative_state_filter_test
       contact_detector_test)

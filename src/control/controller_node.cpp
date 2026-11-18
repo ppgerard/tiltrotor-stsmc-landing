@@ -212,13 +212,7 @@ void ControllerNode::updateControllerOutput() {
     controller_->calculateControllerOutput(&controller_output, &desired_quaternion);
     publishDiagnostics(controller_output, last_odometry_timestamp_);
 
-    // Body-x demand for the QP allocator's F_x row: the share the closed-form
-    // split assigned to the tilt, or the full demand for the feedback form.
-    const double body_x_demand = (allocation_.qp_tilt_split_deg > 0.0)
-                                     ? controller_->commandedBodyX()
-                                     : controller_->desiredForceBody().x();
-    const Eigen::VectorXd throttles =
-        allocator_.throttles(controller_output, body_x_demand, in_sitl_mode_);
+    const Eigen::VectorXd throttles = allocator_.throttles(controller_output, in_sitl_mode_);
     if (throttles.size() == 0) {
         RCLCPP_ERROR_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
                               "Unsupported uav_parameters.num_of_arms = %d (supported: 3, 4). Not "
@@ -226,13 +220,6 @@ void ControllerNode::updateControllerOutput() {
                               allocation_.num_of_arms);
         return;
     }
-    // Feedback form of the lean/tilt split: tell the law what body-x force the
-    // tilt actually delivered, so next cycle's attitude serves the remainder.
-    if (allocation_.num_of_arms == 3 && allocation_.qp_allocation &&
-        allocation_.qp_tilt_split_deg <= 0.0) {
-        controller_->setServedBodyX(allocator_.achievedBodyX());
-    }
-
     // Anti-windup: where the wrench did not survive allocation the loop is open
     // at the actuators, so the integral states must not grow. Takes effect next
     // cycle.

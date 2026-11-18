@@ -1,4 +1,4 @@
-// Indoor STSMC test profile: hold station over the tag, then optional steps.
+// Bring-up profile: hold station, then optional steps (SITL and hardware).
 //
 // This is a CONTROLLER test, not a landing. It exists because the landing rig
 // cannot answer "is the control law stable on the real airframe" -- it answers
@@ -7,15 +7,11 @@
 // thing under test is the loop from position error to actuator command.
 //
 // It replaces steps_publisher_node for this purpose because that one commands a
-// FIXED [1.5, 0, 3.0], which indoors is a wall and a ceiling, and because it
-// publishes an identity attitude -- see the yaw note below.
+// FIXED [1.5, 0, 3.0] in the EKF frame, wherever that origin happens to be, and
+// because it publishes an identity attitude -- see the yaw note below.
 //
-// The setpoint is in the EKF's local frame. With tag_ev_bridge_node feeding
-// external vision, the EKF origin IS the tag, so [0, 0, h] is directly over the
-// pad. Keep the lateral steps well inside the camera footprint (radius ~= 1.19*h,
-// so ~1.4 m at 1.2 m of altitude): losing the tag here is not a degraded
-// measurement, it is the loss of the ONLY horizontal aiding source, and EKF2
-// drops silently back to fake-position fusion at EKF2_NOAID_NOISE.
+// The setpoint is in the EKF's local frame. By default the hold point is latched
+// where offboard is engaged (hover.centre_mode), so handover is a no-op.
 //
 // STEPS ARE OFF BY DEFAULT. The first flight should be a hold and nothing else.
 //
@@ -48,9 +44,9 @@
 #include "px4_offboard_lowlevel/common/control_config.h"
 #include "px4_offboard_lowlevel/common/px4_frame_conversions.h"
 
-class IndoorHoverNode : public rclcpp::Node {
+class HoverNode : public rclcpp::Node {
  public:
-  IndoorHoverNode() : Node("indoor_hover") {
+  HoverNode() : Node("hover") {
     altitude_ = this->declare_parameter<double>("hover.altitude", 1.2);
     centre_x_ = this->declare_parameter<double>("hover.centre_x", 0.0);
     centre_y_ = this->declare_parameter<double>("hover.centre_y", 0.0);
@@ -66,7 +62,7 @@ class IndoorHoverNode : public rclcpp::Node {
     slew_speed_ = this->declare_parameter<double>("hover.slew_speed", 0.25);
     // A hard bound on how far this node will ever command from the centre,
     // enforced on the published setpoint rather than trusted from the sequence
-    // below. Indoors the useful failure mode is "refuses to go there", not
+    // below. The useful failure mode is "refuses to go there", not
     // "went there".
     max_radius_ = this->declare_parameter<double>("hover.max_radius", 0.8);
     max_altitude_ = this->declare_parameter<double>("hover.max_altitude", 2.0);
@@ -87,7 +83,7 @@ class IndoorHoverNode : public rclcpp::Node {
     //   "engage" (default) -- the vehicle's own XY at the moment offboard is
     //                         entered. Hand over anywhere and it holds THERE.
     //   "origin"           -- the fixed hover.centre_x/y in the EKF local frame,
-    //                         which indoors with the tag as EV is the pad.
+    //                         i.e. wherever EKF2 initialised.
     //
     // The default is "engage" because "origin" has a nasty outdoor failure mode:
     // the local origin is wherever EKF2 initialised, so handing over 30 m away
@@ -109,10 +105,10 @@ class IndoorHoverNode : public rclcpp::Node {
 
     odometry_sub_ = this->create_subscription<px4_msgs::msg::VehicleOdometry>(
         "/fmu/out/vehicle_odometry", qos,
-        std::bind(&IndoorHoverNode::odometryCallback, this, std::placeholders::_1));
+        std::bind(&HoverNode::odometryCallback, this, std::placeholders::_1));
     status_sub_ = this->create_subscription<px4_msgs::msg::VehicleStatus>(
         status_topic, qos,
-        std::bind(&IndoorHoverNode::statusCallback, this, std::placeholders::_1));
+        std::bind(&HoverNode::statusCallback, this, std::placeholders::_1));
 
     publisher_ = this->create_publisher<trajectory_msgs::msg::MultiDOFJointTrajectoryPoint>(
         "command/trajectory", 10);
@@ -124,15 +120,15 @@ class IndoorHoverNode : public rclcpp::Node {
           "/fmu/in/trajectory_setpoint", 10);
       offboard_timer_ = this->create_wall_timer(
           std::chrono::duration<double>(0.33),
-          std::bind(&IndoorHoverNode::publishOffboardControlMode, this));
+          std::bind(&HoverNode::publishOffboardControlMode, this));
     }
 
     timer_ = this->create_wall_timer(
         std::chrono::duration<double>(px4_offboard::kControlPeriodSeconds),
-        std::bind(&IndoorHoverNode::update, this));
+        std::bind(&HoverNode::update, this));
 
     RCLCPP_INFO(this->get_logger(),
-                "Indoor hover profile: hold [%.2f %.2f %.2f] m for %.0f s, steps %s "
+                "Hover profile: hold [%.2f %.2f %.2f] m for %.0f s, steps %s "
                 "(xy %.2f m, z %.2f m, dwell %.0f s), slew %.2f m/s, "
                 "bounded to %.2f m radius and %.2f m altitude.",
                 centre_x_, centre_y_, altitude_, settle_seconds_,
@@ -334,7 +330,7 @@ class IndoorHoverNode : public rclcpp::Node {
     // constant-velocity slew has no acceleration worth feeding forward. Leaving
     // it absent is also what makes this rig, like trajectory:=tuning, free of the
     // reference chain -- so a chattering measurement taken here is comparable to
-    // every still-air number in the project notes.
+    // every still-air number measured on the tuning rig.
 
     publisher_->publish(point);
   }
@@ -393,7 +389,7 @@ class IndoorHoverNode : public rclcpp::Node {
 
 int main(int argc, char **argv) {
   rclcpp::init(argc, argv);
-  rclcpp::spin(std::make_shared<IndoorHoverNode>());
+  rclcpp::spin(std::make_shared<HoverNode>());
   rclcpp::shutdown();
   return 0;
 }

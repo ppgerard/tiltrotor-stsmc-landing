@@ -34,7 +34,7 @@
       # Ix = (1.00, 0.00, -0.02): the principal axis tilted ~1.1 deg from body x.
       #
       # 2% is well inside what the sliding-mode reaching gains are there to
-      # reject, and every chattering and landing result in the project notes was measured
+      # reject, and every SITL result of the thesis was measured
       # with it at zero, so this is not expected to change anything measurable.
       # It is carried because it is free and it is real.
       inertia:
@@ -280,8 +280,8 @@
         extrinsic_sigma: 0.13     # [m]   camera_offset_body is (0,0,0) and unmeasured
         latency_sigma: 0.05       # [s]   measured stamp->arrival 0.22-0.25 s, spread ~40 ms
 
-      # Shared with tag_ev_bridge_node so the estimator's input and the guidance
-      # that consumes its output cannot disagree about the camera.
+      # Shared with extrinsic_check_node, so the ground check validates the
+      # camera geometry the landing node uses.
       #
       # FROM THE Pi's OWN STACK, not guessed. camera_ros declares
       # frame_id with a default of "camera" (CameraNode.cpp: declare_parameter
@@ -350,13 +350,3 @@
       tag_positions_x: [0.0, 0.0]
       tag_positions_y: [0.0, 0.0]
       tag_positions_z: [0.0, 0.0]
-
-    # External-vision bridge. Loose on purpose: an over-tight sigma is what makes
-    # EKF2 gate the tag out during motion, and a starved EV fusion falls back to
-    # the fake-position anchor silently. EKF2_EVP_NOISE is a LOWER bound on these.
-    ev_bridge:
-      sigma_xy_base: 0.03
-      sigma_xy_per_metre: 0.02
-      sigma_z_base: 0.05
-      sigma_z_per_metre: 0.03
-      max_range: 8.0

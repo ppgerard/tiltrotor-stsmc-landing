@@ -1,4 +1,4 @@
-"""Everything the real T2 needs, in one launch. Indoors or outdoors.
+"""Everything the real T2 needs, in one launch.
 
     ros2 launch px4_offboard_lowlevel t2_hw.launch.py
 
@@ -7,16 +7,15 @@ Brings up, in this order:
   camera_36h11.launch.yml   camera_ros -> image_proc rectify -> apriltag detector
                             (from the apriltag_ros package), publishing
                             /apriltag/detections and the `platform` TF
-  tag_ev_bridge_node        platform TF -> /fmu/in/vehicle_visual_odometry, so
-                            EKF2 has a horizontal aiding source at all
+  extrinsic_check_node      the tag in body axes on /landing/tag_in_body, for the
+                            ground check of the camera mounting; commands nothing
   offboard_controller_node  the SMC/STSMC   (skipped when controller_type:=px4)
-  the trajectory source     indoor_hover_node (hold + steps), landing_trajectory_node
+  the trajectory source     hover_node (hold + steps), landing_trajectory_node
                             (the real landing) or px4_offboard_landing_node (the
                             same landing flown by PX4's own position controller)
 
-OUTDOORS, with GNSS: pass ev_bridge:=false and restore EKF2_GPS_CTRL 7,
-EKF2_EV_CTRL 0, EKF2_HGT_REF 1, NAV_RCL_ACT 2. That is the configuration every
-result in the project notes was measured with.
+GNSS is the position source; the PX4 parameters are listed in
+HARDWARE_BRINGUP.md.
 
 It does NOT start the uXRCE-DDS agent -- that belongs to the link, not to this
 stack, and it has to be up before anything here is useful:
@@ -27,19 +26,18 @@ WHAT TO FLY, IN ORDER. Each step is a superset of the one before, and each one
 can fail in a way the next cannot diagnose:
 
   1. camera_only:=true, everything else off. Verify /landing/tag_in_body has the
-     right SIGNS before anything is armed. See the table in tag_ev_bridge_node.
+     right SIGNS before anything is armed (table in extrinsic_check_node.cpp).
   2. controller_type:=px4, enable_steps:=false. PX4's own position controller
-     holds station on the tag. If this cannot hold, the estimate is the problem
-     and nothing measured after it means anything.
+     holds station. If this cannot hold, the estimate is the problem and nothing
+     measured after it means anything.
   3. controller_type:=px4, enable_steps:=true.
   4. controller_type:=stsmc, enable_steps:=false, then true.
+  5. trajectory:=landing controller_type:=stsmc.
 
-TAKE OFF MANUALLY, ON THE RC, IN ALTITUDE MODE, AND HAND OVER AT ALTITUDE.
-The camera sits ~5 mm above the tag when the aircraft is on its gear, so nothing
-decodes on the pad: the bridge publishes ~0.1 Hz on the ground and ~15 Hz once
-airborne. There is no horizontal aiding during the climb and there is no way to
-give it any -- the manual takeoff exists to cover exactly that window. Confirm
-xy_valid before you hand over.
+TAKE OFF MANUALLY, ON THE RC, AND HAND OVER AT ALTITUDE. The camera sits ~5 mm
+above the tag when the aircraft is on its gear, so nothing decodes on the pad;
+the landing guidance acquires the tag in the air. Confirm xy_valid before you
+hand over.
 """
 
 import os
@@ -79,7 +77,7 @@ def generate_launch_description():
                               description='Start the camera and detector. false if they '
                                           'are already running in another terminal.'),
         DeclareLaunchArgument('camera_only', default_value='false',
-                              description='Camera, detector and EV bridge ONLY -- no '
+                              description='Camera, detector and extrinsic check ONLY -- no '
                                           'controller, no setpoints, nothing that can '
                                           'command the aircraft. This is the extrinsic '
                                           'check of step 1.'),
@@ -92,11 +90,6 @@ def generate_launch_description():
                                           'complementary or ekf_pose. Both always run.'),
         DeclareLaunchArgument('device', default_value='0',
                               description='camera_ros device index'),
-        DeclareLaunchArgument('ev_bridge', default_value='true',
-                              description='Feed the tag to EKF2 as external vision. '
-                                          'Set FALSE outdoors, where GNSS is the position '
-                                          'source and EKF2_EV_CTRL is 0 -- the bridge would '
-                                          'just be publishing into a topic nothing fuses.'),
     ]
 
     ctrl = LaunchConfiguration('controller_type')
@@ -127,10 +120,9 @@ def generate_launch_description():
         ),
         Node(
             package='px4_offboard_lowlevel',
-            executable='tag_ev_bridge_node',
-            name='tag_ev_bridge',
+            executable='extrinsic_check_node',
+            name='extrinsic_check',
             parameters=[hw_uav],
-            condition=IfCondition(LaunchConfiguration('ev_bridge')),
             output='screen',
         ),
         Node(
@@ -143,8 +135,8 @@ def generate_launch_description():
         ),
         Node(
             package='px4_offboard_lowlevel',
-            executable='indoor_hover_node',
-            name='indoor_hover',
+            executable='hover_node',
+            name='hover',
             parameters=[hw_uav, hw_topics, {
                 'hover.altitude': ParameterValue(
                     LaunchConfiguration('altitude'), value_type=float),

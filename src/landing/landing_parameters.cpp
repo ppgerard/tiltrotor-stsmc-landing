@@ -34,7 +34,7 @@ LandingParameters loadLandingParameters(rclcpp::Node &node) {
   p.platform_frame_id =
       node.declare_parameter(std::string(kPrefix) + "platform_frame_id", p.platform_frame_id);
 
-  // ---- Camera: built from the same parameters and helper as tag_ev_bridge_node ----
+  // ---- Camera: built from the same parameters and helper as extrinsic_check_node ----
   const double camera_rotation_z_deg = declareDouble(node, "camera_rotation_z_deg", 90.0);
   const double camera_rotation_x_deg = declareDouble(node, "camera_rotation_x_deg", 180.0);
   p.R_body_camera = px4_offboard::bodyFromCameraOptical(camera_rotation_z_deg, camera_rotation_x_deg);

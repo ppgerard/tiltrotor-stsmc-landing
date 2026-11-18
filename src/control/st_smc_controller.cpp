@@ -72,7 +72,6 @@ void StSmcController::calculateControllerOutput(Eigen::VectorXd *controller_torq
                 - _uav_mass * Lambda.cwiseProduct(e_v)
                 + u_sta
                 - f_ext_hat_;
-    I_a_d = shareForceWithTilt(I_a_d);
 
     const AttitudeCommand cmd = commandAttitude(I_a_d, desired_quaternion);
 
@@ -111,7 +110,5 @@ void StSmcController::calculateControllerOutput(Eigen::VectorXd *controller_torq
               + u_sta_R;
     }
 
-    // Read by the lean/tilt split next cycle to price the yaw differential.
-    last_tau_z_ = tau(2);
     *controller_torque_thrust << tau, cmd.thrust;
 }

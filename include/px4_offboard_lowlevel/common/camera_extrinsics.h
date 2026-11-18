@@ -9,7 +9,7 @@ namespace px4_offboard {
 // Rotation from the camera OPTICAL frame to body FLU.
 //
 // This constant lived inline in landing_trajectory_base.h and is now shared,
-// because a SECOND consumer (the external-vision bridge) has to agree with it
+// because a SECOND consumer (extrinsic_check_node) has to agree with it
 // exactly. Two copies of a camera rotation is precisely how this project lost a
 // week: R_b_cam_ was wrong by 180 deg about the boresight (rot_z(-pi/2) where
 // the mounting needs +pi/2), and the synthetic tag tools mirrored the same

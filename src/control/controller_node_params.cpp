@@ -65,17 +65,6 @@ void ControllerNode::loadVehicleParams() {
     this->declare_parameter("uav_parameters.rotor_yaw_signs", std::vector<double>{-1.0, 1.0, -1.0});
     this->declare_parameter("uav_parameters.tilt_1_servo_index", 4);
     this->declare_parameter("uav_parameters.tilt_2_servo_index", 5);
-    this->declare_parameter("uav_parameters.qp_allocation", false);
-    this->declare_parameter("uav_parameters.qp_yaw_weight", 0.25);
-    this->declare_parameter("uav_parameters.qp_tilt_rate_dps", 90.0);
-    this->declare_parameter("uav_parameters.qp_rotor_spin_rate", 0.0);
-    this->declare_parameter("uav_parameters.qp_tilt_limit_deg", 6.5);
-    this->declare_parameter("uav_parameters.qp_fx_weight", 1.0);
-    this->declare_parameter("uav_parameters.qp_fz_weight", 5.0);
-    this->declare_parameter("uav_parameters.qp_tilt_split_deg", 0.0);
-    this->declare_parameter("uav_parameters.qp_tilt_yaw_reserve_deg", 2.0);
-    this->declare_parameter("uav_parameters.qp_yaw_tilt_effectiveness", 3.36);
-    this->declare_parameter("uav_parameters.qp_tilt_split_rate_dps", 90.0);
     this->declare_parameter("sitl_mode", true);
 
     // ---- Control law: vehicle model --------------------------------------------
@@ -115,14 +104,6 @@ void ControllerNode::loadVehicleParams() {
                      "uav_parameters.rotor_yaw_signs must have 3 entries, got %zu; keeping the "
                      "simulator default (-1, +1, -1).", signs.size());
     }
-    a.qp_allocation = this->get_parameter("uav_parameters.qp_allocation").as_bool();
-    a.qp_yaw_weight = this->get_parameter("uav_parameters.qp_yaw_weight").as_double();
-    a.qp_tilt_rate_dps = this->get_parameter("uav_parameters.qp_tilt_rate_dps").as_double();
-    a.qp_rotor_spin_rate = this->get_parameter("uav_parameters.qp_rotor_spin_rate").as_double();
-    a.qp_tilt_limit_deg = this->get_parameter("uav_parameters.qp_tilt_limit_deg").as_double();
-    a.qp_fx_weight = this->get_parameter("uav_parameters.qp_fx_weight").as_double();
-    a.qp_fz_weight = this->get_parameter("uav_parameters.qp_fz_weight").as_double();
-    a.qp_tilt_split_deg = this->get_parameter("uav_parameters.qp_tilt_split_deg").as_double();
     a.omega_to_pwm << this->get_parameter("uav_parameters.omega_to_pwm_coefficient.x_2").as_double(),
                       this->get_parameter("uav_parameters.omega_to_pwm_coefficient.x_1").as_double(),
                       this->get_parameter("uav_parameters.omega_to_pwm_coefficient.x_0").as_double();
@@ -132,19 +113,9 @@ void ControllerNode::loadVehicleParams() {
     a.sim_ec_min = this->get_parameter("uav_parameters.SIM_GZ_EC_MIN").as_int();
     in_sitl_mode_ = this->get_parameter("sitl_mode").as_bool();
 
-    const double qp_tilt_yaw_reserve_deg =
-        this->get_parameter("uav_parameters.qp_tilt_yaw_reserve_deg").as_double();
-    const double qp_yaw_tilt_effectiveness =
-        this->get_parameter("uav_parameters.qp_yaw_tilt_effectiveness").as_double();
-    const double qp_tilt_split_rate_dps =
-        this->get_parameter("uav_parameters.qp_tilt_split_rate_dps").as_double();
-    RCLCPP_INFO(this->get_logger(), "Allocation: %s (yaw weight %.2f, tilt +-%.1f deg, rate %.0f deg/s, gyro %s)",
-                a.qp_allocation ? "CONSTRAINED QP" : "3x3 pseudo-inverse",
-                a.qp_yaw_weight, a.qp_tilt_limit_deg, a.qp_tilt_rate_dps,
-                a.qp_rotor_spin_rate > 0.0 ? "ON" : "off");
-    RCLCPP_INFO(this->get_logger(), "  lean/tilt split: %s (+%.1f/%.1f deg, %.1f reserved for yaw)",
-                a.qp_tilt_split_deg > 0.0 ? "CLOSED FORM" : "one-cycle feedback",
-                a.qp_tilt_split_deg, a.tilt_min_deg, qp_tilt_yaw_reserve_deg);
+    RCLCPP_INFO(this->get_logger(), "Allocation: %s",
+                a.num_of_arms == 3 ? "3x3 pseudo-inverse, yaw from differential tilt"
+                                   : "4x4 pseudo-inverse");
 
     // ActuatorServos carries 8 channels. An asymmetric tilt IS the yaw axis on
     // this airframe, so a bad index is not a small error.
@@ -185,14 +156,6 @@ void ControllerNode::loadVehicleParams() {
                      "Unsupported uav_parameters.num_of_arms = %d (supported: 3, 4). Control "
                      "allocation not computed.", a.num_of_arms);
     }
-
-    // The closed-form lean/tilt split only exists with the QP allocator: the
-    // 3x3 path has no body-x row to serve the share with.
-    controller_->setTiltSplitMaxDeg(a.qp_allocation ? a.qp_tilt_split_deg : 0.0);
-    controller_->setTiltSplitMinDeg(a.tilt_min_deg);
-    controller_->setTiltSplitYawReserveDeg(qp_tilt_yaw_reserve_deg);
-    controller_->setYawTiltEffectiveness(a.qp_allocation ? qp_yaw_tilt_effectiveness : 0.0);
-    controller_->setTiltSplitRateDps(a.qp_allocation ? qp_tilt_split_rate_dps : 0.0);
 
     // ---- Topic names -------------------------------------------------------------------
     this->declare_parameter("topics_names.command_traj_topic", "default");

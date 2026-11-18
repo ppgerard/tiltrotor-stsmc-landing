@@ -32,7 +32,7 @@ def generate_launch_description():
       'trajectory',
       default_value='none',
       description='Trajectory publisher to launch alongside the controller: '
-                   'none, circle, landing, px4_landing, tuning'
+                   'none, landing, px4_landing, tuning'
    )
    trajectory = LaunchConfiguration('trajectory')
 
@@ -66,12 +66,6 @@ def generate_launch_description():
          name='offboard_controller',
          parameters=[config_1, config_2, config_3, {'controller_type': controller_type}],
          condition=IfCondition(NotEqualsSubstitution(trajectory, 'px4_landing')),
-      ),
-      Node(
-         package='px4_offboard_lowlevel',
-         executable='circle_trajectory_node',
-         name='circle_trajectory_publisher',
-         condition=IfCondition(EqualsSubstitution(trajectory, 'circle')),
       ),
       Node(
          package='px4_offboard_lowlevel',
