@@ -29,7 +29,7 @@
 #include <tf2_ros/buffer.h>
 #include <tf2_ros/transform_listener.h>
 
-#include "px4_offboard_lowlevel/common/camera_extrinsics.h"
+#include "tiltrotor_stsmc_landing/common/camera_extrinsics.h"
 
 class ExtrinsicCheckNode : public rclcpp::Node {
  public:

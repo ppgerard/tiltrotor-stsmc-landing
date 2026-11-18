@@ -32,16 +32,16 @@
  *
  ****************************************************************************/
 
-#include "px4_offboard_lowlevel/control/controller_node.h"
+#include "tiltrotor_stsmc_landing/control/controller_node.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 
-#include "px4_offboard_lowlevel/common/control_config.h"
-#include "px4_offboard_lowlevel/common/px4_frame_conversions.h"
-#include "px4_offboard_lowlevel/control/smc_controller.h"
-#include "px4_offboard_lowlevel/control/st_smc_controller.h"
+#include "tiltrotor_stsmc_landing/common/control_config.h"
+#include "tiltrotor_stsmc_landing/common/px4_frame_conversions.h"
+#include "tiltrotor_stsmc_landing/control/smc_controller.h"
+#include "tiltrotor_stsmc_landing/control/st_smc_controller.h"
 
 using std::placeholders::_1;
 

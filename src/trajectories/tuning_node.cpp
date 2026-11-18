@@ -45,7 +45,7 @@
 #include <chrono>
 #include <memory>
 
-#include "px4_offboard_lowlevel/common/control_config.h"
+#include "tiltrotor_stsmc_landing/common/control_config.h"
 #include "rclcpp/rclcpp.hpp"
 #include "trajectory_msgs/msg/multi_dof_joint_trajectory_point.hpp"
 

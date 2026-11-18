@@ -1,9 +1,9 @@
-#include "px4_offboard_lowlevel/landing/landing_parameters.h"
+#include "tiltrotor_stsmc_landing/landing/landing_parameters.h"
 
 #include <cmath>
 #include <vector>
 
-#include "px4_offboard_lowlevel/common/camera_extrinsics.h"
+#include "tiltrotor_stsmc_landing/common/camera_extrinsics.h"
 
 namespace landing {
 

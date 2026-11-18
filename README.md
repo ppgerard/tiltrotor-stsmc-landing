@@ -1,8 +1,10 @@
-# px4-offboard-smc
+# tiltrotor-stsmc-landing
 
-Sliding-mode control of a T2 Cruza tiltrotor VTOL in PX4 offboard
-direct-actuator mode, and AprilTag precision landing on a static platform.
-Master's thesis work. ROS 2 package `px4_offboard_lowlevel`.
+Super-twisting sliding-mode control of a HeeWing T2 Cruza tiltrotor in PX4
+offboard direct-actuator mode, and AprilTag precision landing on a static
+platform. Code of the master's thesis *Commande par mode glissant super-twisting
+pour l'atterrissage autonome de précision par vision d'un SATP à voilure fixe et
+rotors basculants* (Paul Gérard, ÉTS). ROS 2 package `tiltrotor_stsmc_landing`.
 
 ## How the pieces fit
 
@@ -26,7 +28,7 @@ to PX4's own position controller instead: the baseline for comparisons.
 ## Layout
 
 ```
-include/px4_offboard_lowlevel/     src/
+include/tiltrotor_stsmc_landing/   src/
   common/                            control/
     control_config.h                   controller_node.cpp         ROS I/O, control cycle
     px4_frame_conversions.h            controller_node_params.cpp  parameter loading
@@ -37,23 +39,22 @@ include/px4_offboard_lowlevel/     src/
     st_smc_controller.h                landing_trajectory_base.cpp ROS I/O, control cycle
     sta_reaching_law.h                 landing_phases.cpp          the four phases
     actuator_allocator.h               landing_parameters.cpp
-    qp_allocator.h                     tag_pose_estimator.cpp
-    controller_node.h                  relative_state_estimator.cpp
-  landing/                             tag_loss_supervisor.cpp
-    landing_trajectory_base.h          landing_trajectory_node.cpp     executable
-    landing_parameters.h               px4_offboard_landing_node.cpp   executable
-    attitude_history.h               perception/
-    tag_pose_estimator.h               tag_ev_bridge_node.cpp      tag -> EKF2 external vision
-    relative_state_estimator.h       trajectories/
-    relative_state_filter.h            tuning_node.cpp             fixed setpoint (steps_publisher_node)
-    range_geometry.h                   circle_trajectory_node.cpp
-    tag_loss_ladder.h                  indoor_hover_node.cpp       bring-up hover and steps
+    controller_node.h                  tag_pose_estimator.cpp
+  landing/                             relative_state_estimator.cpp
+    landing_trajectory_base.h          tag_loss_supervisor.cpp
+    landing_parameters.h               landing_trajectory_node.cpp     executable
+    attitude_history.h                 px4_offboard_landing_node.cpp   executable
+    tag_pose_estimator.h             perception/
+    relative_state_estimator.h         extrinsic_check_node.cpp    camera mounting check
+    relative_state_filter.h          trajectories/
+    range_geometry.h                   tuning_node.cpp             fixed setpoint (steps_publisher_node)
+    tag_loss_ladder.h                  hover_node.cpp              bring-up hover and steps
     tag_loss_supervisor.h
     contact_detector.h
     reference_model.h
     diagnostics_publisher.h
 test/                               offline, ROS-free checks (no simulator)
-config/  launch/  scripts/  resource/
+config/  launch/  scripts/
 ```
 
 ### Control (`control/`)
@@ -69,8 +70,8 @@ config/  launch/  scripts/  resource/
   and K4 terms (`sta_reaching_law.h`); the attitude loop is super-twisting or a
   geometric PID (`control_gains.geometric_rot`).
 - **`ActuatorAllocator`**: wrench -> rotor speeds and tilts -> normalised PX4
-  commands. Tricopter 3x3 pseudo-inverse with yaw from differential tilt, the
-  constrained QP (`qp_allocator.h`), or a quadrotor X.
+  commands. Tricopter 3x3 pseudo-inverse with yaw from differential tilt, or a
+  quadrotor X (x500).
 
 ### Landing (`landing/`)
 
@@ -100,27 +101,44 @@ It is built from components, each in its own file:
 
 | Executable | Launched by |
 |---|---|
-| `offboard_controller_node` | `t2_sitl`, `t2_hw`, `t2_indoor_hover`, `x500_sitl` |
+| `offboard_controller_node` | `t2_sitl`, `t2_hw`, `x500_sitl` |
 | `landing_trajectory_node` | `trajectory:=landing` |
 | `px4_offboard_landing_node` | `trajectory:=px4_landing` (no controller node) |
 | `steps_publisher_node` | `trajectory:=tuning` (fixed setpoint, gain tuning) |
-| `circle_trajectory_node` | `trajectory:=circle` |
-| `indoor_hover_node` | `t2_hw`, `t2_indoor_hover` |
-| `tag_ev_bridge_node` | `t2_hw`, `t2_indoor_hover` (the tag as EKF2's aiding source) |
+| `hover_node` | `t2_hw` (`trajectory:=hover`, hold and steps for bring-up) |
+| `extrinsic_check_node` | `t2_hw` (tag in body axes, for the camera mounting check) |
 
 ```
-ros2 launch px4_offboard_lowlevel t2_sitl.launch.py trajectory:=landing controller_type:=stsmc
+ros2 launch tiltrotor_stsmc_landing t2_sitl.launch.py trajectory:=landing controller_type:=stsmc
 ```
 
-`t2_sitl.launch.py` starts only the ROS nodes: PX4, Gazebo and the XRCE agent
-come from `tools/sim_up.sh` (outside this package). Hardware bring-up is in
+`t2_sitl.launch.py` starts only the ROS nodes: PX4, Gazebo and the uXRCE-DDS
+agent must already be running (see Simulation below). Hardware bring-up is in
 `HARDWARE_BRINGUP.md`.
+
+## Thesis configurations
+
+The thesis compares two STSMC variants against PX4's own position controller,
+all flying the same landing guidance. Their configurations are overlays in
+`config/thesis/`, loaded after the default files:
+
+```
+ros2 launch tiltrotor_stsmc_landing t2_sitl.launch.py trajectory:=landing \
+    controller_type:=stsmc thesis_config:=stsmc_geometric     # or stsmc_rotational
+ros2 launch tiltrotor_stsmc_landing t2_sitl.launch.py trajectory:=px4_landing
+```
+
+The tag `thesis-campaign` marks the commit that flew the thesis Monte-Carlo
+campaigns. The code was reorganised afterwards (checked to give the same
+commands on a replay and the same landings in SITL), and the options the thesis
+configurations leave off were then removed.
 
 ## Configuration
 
 | File | Used by | Contents |
 |---|---|---|
-| `config/controller/initial_gains_t2.yaml` | SITL and hardware | control-law gains; lists the thesis configuration |
+| `config/controller/initial_gains_t2.yaml` | SITL and hardware | control-law gains |
+| `config/thesis/*.yaml` | SITL | the thesis variants, as overlays |
 | `config/uav_parameters/t2_param.yaml` | SITL | vehicle model, allocation, landing guidance |
 | `config/sitl/sitl_params.yaml` | SITL | PX4 topic names |
 | `config/exp/t2_hw_param.yaml` | hardware | vehicle model, allocation, landing (camera, filter R) |
@@ -133,17 +151,43 @@ missing from `t2_hw_param.yaml` takes its C++ default (`landing_parameters.h`).
 The guidance values that differ from those defaults are therefore repeated in
 `t2_hw_param.yaml`, so both rigs fly the same guidance; keep the two in step.
 
+## Simulation
+
+The SITL setup uses forks of PX4 and of its Gazebo models:
+
+| Repository | Branch | Contents |
+|---|---|---|
+| [ppgerard/PX4-Autopilot](https://github.com/ppgerard/PX4-Autopilot) | `vtol` | the T2 airframe (`4047_gz_t2_cruza_vtol`) and the bridged topics |
+| [ppgerard/PX4-gazebo-models](https://github.com/ppgerard/PX4-gazebo-models) | `main` | the T2 model, the AprilTag pad and the wind worlds |
+| [ppgerard/gz-body-aero](https://github.com/ppgerard/gz-body-aero) | `main` | the aerodynamic plugin the T2 model loads |
+| [ppgerard/apriltag-ros-enhanced](https://github.com/ppgerard/apriltag-ros-enhanced) | `master` | the tag detector (package `apriltag_ros`) |
+| [PX4/px4_msgs](https://github.com/PX4/px4_msgs) | pinned commit | message definitions; must match the flashed firmware |
+
 ## Build and test
 
 ```
-colcon build --packages-select px4_offboard_lowlevel
-colcon test --packages-select px4_offboard_lowlevel && colcon test-result --verbose
+colcon build --packages-select tiltrotor_stsmc_landing
+colcon test --packages-select tiltrotor_stsmc_landing && colcon test-result --verbose
 ```
 
-Never build with `--symlink-install`: the campaign tools swap the INSTALLED
-yaml files, and with symlinks they would write into the tracked sources.
+Do not build with `--symlink-install` if you swap the installed configuration
+files for experiments: with symlinks, the swap writes into the tracked sources.
 
-The seven suites in `test/` are ROS-free and run in about a second without a
-simulator: reaching law and terminal surface, reference-rate filter,
-external-force observer, lean/tilt split, QP allocator, reference model, and the
-relative-state filter with the rangefinder geometry and the tag-loss ladder.
+The six suites in `test/` are ROS-free and run in seconds without a simulator:
+reaching law and terminal surface, reference-rate filter, external-force
+observer, reference model, contact detector, and the relative-state filter with
+the rangefinder geometry and the tag-loss ladder.
+
+## Branches
+
+- `main`: the thesis code.
+- `indi-controller`: an incremental nonlinear dynamic inversion (INDI) attitude
+  law added after the thesis (`controller_type:=indi`), used as a baseline in
+  later work.
+
+## Credits and licence
+
+This package started as a fork of `px4-offboard-lowlevel` by the SMART Research
+Group, Saxion University of Applied Sciences (Ayham Alharbat et al.), whose
+offboard direct-actuator interface and x500 support it keeps. BSD 3-Clause
+licence, see `LICENSE`.

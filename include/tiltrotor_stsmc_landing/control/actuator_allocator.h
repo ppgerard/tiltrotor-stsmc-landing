@@ -1,5 +1,5 @@
-#ifndef PX4_OFFBOARD_ACTUATOR_ALLOCATOR_H
-#define PX4_OFFBOARD_ACTUATOR_ALLOCATOR_H
+#ifndef TILTROTOR_STSMC_LANDING_ACTUATOR_ALLOCATOR_H
+#define TILTROTOR_STSMC_LANDING_ACTUATOR_ALLOCATOR_H
 
 // Control allocation: body wrench [tau_x, tau_y, tau_z, thrust] -> rotor speeds
 // and tilt angles -> normalised PX4 actuator commands.
@@ -80,4 +80,4 @@ private:
 
 }  // namespace px4_offboard
 
-#endif  // PX4_OFFBOARD_ACTUATOR_ALLOCATOR_H
+#endif  // TILTROTOR_STSMC_LANDING_ACTUATOR_ALLOCATOR_H

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "px4_offboard_lowlevel/landing/landing_trajectory_base.h"
+#include "tiltrotor_stsmc_landing/landing/landing_trajectory_base.h"
 
 using TagHealth = landing::TagLossTier;
 

@@ -1,5 +1,5 @@
-#ifndef PX4_OFFBOARD_LOWLEVEL_PX4_FRAME_CONVERSIONS_H
-#define PX4_OFFBOARD_LOWLEVEL_PX4_FRAME_CONVERSIONS_H
+#ifndef TILTROTOR_STSMC_LANDING_PX4_FRAME_CONVERSIONS_H
+#define TILTROTOR_STSMC_LANDING_PX4_FRAME_CONVERSIONS_H
 
 // Conversions between the PX4 (NED / FRD) and ROS (ENU / FLU) conventions.
 // Shared by the controller node and the trajectory publishers so both sides
@@ -85,4 +85,4 @@ inline void eigenOdometryFromPX4Msg(const px4_msgs::msg::VehicleOdometry::Shared
 
 }  // namespace px4_frames
 
-#endif  // PX4_OFFBOARD_LOWLEVEL_PX4_FRAME_CONVERSIONS_H
+#endif  // TILTROTOR_STSMC_LANDING_PX4_FRAME_CONVERSIONS_H

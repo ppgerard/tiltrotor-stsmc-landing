@@ -52,7 +52,7 @@
         STA_Lambda_y: 1.5
         STA_Lambda_z: 3.0
         # Reaching law: u = -K1*phi1(s) + w,  w_dot = -K2*phi2(s) - K4*s
-        # (see include/px4_offboard_lowlevel/control/sta_reaching_law.h).
+        # (see include/tiltrotor_stsmc_landing/control/sta_reaching_law.h).
         STA_K1_x: 0.7
         STA_K1_y: 0.7
         STA_K1_z: 1.0

@@ -35,7 +35,7 @@
 #ifndef CONTROLLER_SMC_CONTROLLER_H
 #define CONTROLLER_SMC_CONTROLLER_H
 
-#include "px4_offboard_lowlevel/control/controller_base.h"
+#include "tiltrotor_stsmc_landing/control/controller_base.h"
 
 // Boundary-layer sliding-mode controller on the Lee (2010) geometric errors.
 // The comparison baseline for StSmcController: same surfaces, same feedforward,

@@ -32,7 +32,7 @@
  *
  ****************************************************************************/
 
-#include "px4_offboard_lowlevel/control/st_smc_controller.h"
+#include "tiltrotor_stsmc_landing/control/st_smc_controller.h"
 
 #include <algorithm>
 #include <cassert>

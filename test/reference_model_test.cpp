@@ -13,7 +13,7 @@
 //
 // Returns non-zero if any check fails, so it can be a build test.
 
-#include "px4_offboard_lowlevel/landing/reference_model.h"
+#include "tiltrotor_stsmc_landing/landing/reference_model.h"
 
 #include <cmath>
 #include <cstdio>

@@ -1,5 +1,5 @@
 // Offline checks for the super-twisting reaching law and the fast-terminal
-// sliding surface (include/px4_offboard_lowlevel/control/sta_reaching_law.h).
+// sliding surface (include/tiltrotor_stsmc_landing/control/sta_reaching_law.h).
 //
 // The first check is that the classical settings (k4 = beta = 0) reproduce the
 // plain super-twisting law BIT FOR BIT: an option that is silently a no-op looks
@@ -10,7 +10,7 @@
 //
 // Returns non-zero if any check fails, so it can be a build test.
 
-#include "px4_offboard_lowlevel/control/sta_reaching_law.h"
+#include "tiltrotor_stsmc_landing/control/sta_reaching_law.h"
 
 #include <cmath>
 #include <cstdio>

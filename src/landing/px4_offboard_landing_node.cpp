@@ -9,8 +9,8 @@
 #include <limits>
 #include <px4_msgs/msg/offboard_control_mode.hpp>
 #include <px4_msgs/msg/trajectory_setpoint.hpp>
-#include "px4_offboard_lowlevel/common/px4_frame_conversions.h"
-#include "px4_offboard_lowlevel/landing/landing_trajectory_base.h"
+#include "tiltrotor_stsmc_landing/common/px4_frame_conversions.h"
+#include "tiltrotor_stsmc_landing/landing/landing_trajectory_base.h"
 
 using namespace std::chrono_literals;
 

@@ -1,7 +1,7 @@
 // landing_trajectory_node: the landing guidance, publishing its setpoints on
 // command/trajectory for offboard_controller_node to track.
 
-#include "px4_offboard_lowlevel/landing/landing_trajectory_base.h"
+#include "tiltrotor_stsmc_landing/landing/landing_trajectory_base.h"
 
 class LandingTrajectoryPublisherNode : public LandingTrajectoryNodeBase {
 public:

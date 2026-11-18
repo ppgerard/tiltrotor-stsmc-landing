@@ -35,8 +35,8 @@
 #ifndef CONTROLLER_ST_SMC_CONTROLLER_H
 #define CONTROLLER_ST_SMC_CONTROLLER_H
 
-#include "px4_offboard_lowlevel/control/controller_base.h"
-#include "px4_offboard_lowlevel/control/sta_reaching_law.h"
+#include "tiltrotor_stsmc_landing/control/controller_base.h"
+#include "tiltrotor_stsmc_landing/control/sta_reaching_law.h"
 
 // Super-twisting sliding-mode controller on the Lee (2010) geometric errors.
 //

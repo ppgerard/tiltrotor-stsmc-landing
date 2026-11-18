@@ -1,6 +1,6 @@
 """Everything the real T2 needs, in one launch.
 
-    ros2 launch px4_offboard_lowlevel t2_hw.launch.py
+    ros2 launch tiltrotor_stsmc_landing t2_hw.launch.py
 
 Brings up, in this order:
 
@@ -54,7 +54,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
-    share = get_package_share_directory('px4_offboard_lowlevel')
+    share = get_package_share_directory('tiltrotor_stsmc_landing')
     hw_uav = os.path.join(share, 'config', 'exp', 't2_hw_param.yaml')
     hw_topics = os.path.join(share, 'config', 'exp', 'exp_params.yaml')
     gains = os.path.join(share, 'config', 'controller', 'initial_gains_t2.yaml')
@@ -119,14 +119,14 @@ def generate_launch_description():
             condition=IfCondition(LaunchConfiguration('camera')),
         ),
         Node(
-            package='px4_offboard_lowlevel',
+            package='tiltrotor_stsmc_landing',
             executable='extrinsic_check_node',
             name='extrinsic_check',
             parameters=[hw_uav],
             output='screen',
         ),
         Node(
-            package='px4_offboard_lowlevel',
+            package='tiltrotor_stsmc_landing',
             executable='offboard_controller_node',
             name='offboard_controller',
             parameters=[hw_uav, hw_topics, gains, hw_gains, {'controller_type': ctrl}],
@@ -134,7 +134,7 @@ def generate_launch_description():
             output='screen',
         ),
         Node(
-            package='px4_offboard_lowlevel',
+            package='tiltrotor_stsmc_landing',
             executable='hover_node',
             name='hover',
             parameters=[hw_uav, hw_topics, {
@@ -149,7 +149,7 @@ def generate_launch_description():
             output='screen',
         ),
         Node(
-            package='px4_offboard_lowlevel',
+            package='tiltrotor_stsmc_landing',
             executable='landing_trajectory_node',
             name='landing_trajectory_publisher',
             parameters=[hw_uav, hw_topics,
@@ -158,7 +158,7 @@ def generate_launch_description():
             output='screen',
         ),
         Node(
-            package='px4_offboard_lowlevel',
+            package='tiltrotor_stsmc_landing',
             executable='px4_offboard_landing_node',
             name='px4_offboard_trajectory_publisher',
             parameters=[hw_uav, hw_topics,

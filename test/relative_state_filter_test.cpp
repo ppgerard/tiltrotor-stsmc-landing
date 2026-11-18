@@ -14,9 +14,9 @@
 //
 // Returns non-zero if any check fails, so it can be a build test.
 
-#include "px4_offboard_lowlevel/landing/range_geometry.h"
-#include "px4_offboard_lowlevel/landing/relative_state_filter.h"
-#include "px4_offboard_lowlevel/landing/tag_loss_ladder.h"
+#include "tiltrotor_stsmc_landing/landing/range_geometry.h"
+#include "tiltrotor_stsmc_landing/landing/relative_state_filter.h"
+#include "tiltrotor_stsmc_landing/landing/tag_loss_ladder.h"
 
 #include <cmath>
 #include <cstdio>

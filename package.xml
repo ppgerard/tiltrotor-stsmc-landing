@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
-  <name>px4_offboard_lowlevel</name>
+  <name>tiltrotor_stsmc_landing</name>
   <version>1.0.0</version>
   <description>Sliding-mode control of a PX4 tiltrotor VTOL in offboard direct-actuator mode, and AprilTag precision landing</description>
   <maintainer email="a.alharbat@saxion.nl">Ayham Alharbat</maintainer>

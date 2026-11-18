@@ -1,9 +1,9 @@
-#include "px4_offboard_lowlevel/control/actuator_allocator.h"
+#include "tiltrotor_stsmc_landing/control/actuator_allocator.h"
 
 #include <algorithm>
 #include <cmath>
 
-#include "px4_offboard_lowlevel/common/control_config.h"
+#include "tiltrotor_stsmc_landing/common/control_config.h"
 
 namespace px4_offboard {
 

@@ -8,9 +8,9 @@
 #include <cmath>
 #include <string>
 
-#include "px4_offboard_lowlevel/control/controller_node.h"
-#include "px4_offboard_lowlevel/control/smc_controller.h"
-#include "px4_offboard_lowlevel/control/st_smc_controller.h"
+#include "tiltrotor_stsmc_landing/control/controller_node.h"
+#include "tiltrotor_stsmc_landing/control/smc_controller.h"
+#include "tiltrotor_stsmc_landing/control/st_smc_controller.h"
 
 namespace {
 

@@ -1,15 +1,14 @@
-# T2 indoor bring-up (no GNSS)
+# T2 hardware bring-up
 
-Clone, build, launch. Everything below has been exercised in SITL; **nothing in
-it has flown on the real aircraft**, so treat every step as a test rather than a
-procedure.
+Clone, build, launch, fly. GNSS is the position source. Treat every step as a
+test rather than a procedure.
 
 ## 1. Workspace
 
 ```bash
 mkdir -p ~/t2_ws/src && cd ~/t2_ws/src
-git clone -b feature/t2-hardware-bringup git@github.com:ppgerard/px4-offboard-smc.git
-git clone git@github.com:ppgerard/apriltag_ros_enhanced.git
+git clone git@github.com:ppgerard/tiltrotor-stsmc-landing.git
+git clone git@github.com:ppgerard/apriltag-ros-enhanced.git
 git clone https://github.com/PX4/px4_msgs.git
 cd px4_msgs && git checkout 56f8019425a16af2941df5a9288834398681e394 && cd ../..
 
@@ -32,9 +31,7 @@ cd ~/t2_ws && rm -rf build install log
 ```
 
 Verified from scratch: the three repos build clean in ~4 min on a desktop, so
-allow 10-15 on the Pi. `t2_indoor.repos` describes the same set if you prefer
-`vcs import src < src/px4-offboard-smc/t2_indoor.repos`, but plain clones are
-listed first because `vcs` is not installed everywhere.
+allow 10-15 on the Pi.
 
 **Copy `camera_ros` in; leave `libcamera` alone.** camera_ros is a normal ament
 package and finds libcamera through pkg-config
@@ -88,10 +85,10 @@ long as the resolution stays 1920x1200**, which the launch file now pins. Change
 the resolution and you must recalibrate.
 
 **Camera calibration is a hard prerequisite.** The detector publishes the
-`platform` transform only when `calibrated` is true, and the EV bridge is built
-on that transform. No calibration means no platform TF, no external vision, and
-no indoor position estimate — while corner detections keep publishing, so the
-detector *looks* healthy.
+`platform` transform only when `calibrated` is true, and the landing node and
+the extrinsic check are built on that transform. No calibration means no
+platform TF — while corner detections keep publishing, so the detector *looks*
+healthy.
 
 ```bash
 ros2 topic echo /tf --once | grep -A3 platform      # must show `platform`
@@ -109,7 +106,7 @@ real cause:
                  publishing '/camera/camera/camera_info' is uncalibrated
 ```
 
-No rectified image means no detections, no `platform` TF, no EV, no position.
+No rectified image means no detections and no `platform` TF.
 
 **K vs P.** The detector gets the rectified image but the unrectified
 `camera_info`, and both it and this stack read `K`. Compare `k[0],k[4],k[2],k[5]`
@@ -128,7 +125,7 @@ then, in another terminal:
 ros2 topic hz /camera/camera/image_raw          # expect ~15 Hz
 ros2 topic echo /camera/camera/camera_info --once
 ros2 topic echo /apriltag/detections            # tags, with corner pixels
-ros2 topic echo /tf --once | grep -A3 platform  # the transform the EV bridge needs
+ros2 topic echo /tf --once | grep -A3 platform  # the transform the landing node needs
 ```
 
 For an actual picture, headless over SSH:
@@ -162,56 +159,23 @@ ros2 topic hz /fmu/in/actuator_motors       # confirms we publish at 100 Hz
 
 ## 3. PX4 parameters
 
-### Outdoors, with GNSS
-
-This is the configuration every result in the project notes was measured with, so it is
-the better-validated one. Restore these four:
-
-| parameter | indoor value | **outdoor** | why |
-|---|---|---|---|
-| `EKF2_GPS_CTRL` | 0 | **7** | GNSS fusion back on |
-| `EKF2_EV_CTRL` | 1 | **0** | the tag is not the position source any more |
-| `EKF2_HGT_REF` | 2 (range) | **1** (GPS) | what the SITL work used; range stays an AID |
-| `NAV_RCL_ACT` | 3 (Land) | **2** (Return) | RTL is the right RC-loss action outdoors |
-
-And launch with `ev_bridge:=false`, so the bridge is not publishing into a topic
-nothing fuses.
-
-**Keep these at their new values -- they are not indoor-specific:**
-
-| parameter | value | why it stays |
+| parameter | value | why |
 |---|---|---|
+| `EKF2_GPS_CTRL` | **7** | GNSS is the position source |
+| `EKF2_EV_CTRL` | **0** | no external vision |
+| `EKF2_HGT_REF` | **1** (GPS) | what the SITL work used; the rangefinder stays an AID (range as the reference was a fly-away in SITL) |
 | `EKF2_RNG_CTRL` | **2** | conditional aiding drops out above `EKF2_RNG_A_VMAX` = 1.0 m/s, which is exactly Phase 1's `max_velocity_xy_` -- it flickered through every approach |
-| `EKF2_RNG_POS_X/Y/Z` | measured | a physical lever arm; still unmeasured on this vehicle |
-| `COM_DISARM_LAND` | **0** | the land detector is meaningless in offboard direct-actuator mode, GNSS or not |
-| `EKF2_OF_CTRL` | **0** | no flow sensor is fitted either way |
-
-`EKF2_EVP_NOISE` and `EKF2_EV_DELAY` stop mattering once `EKF2_EV_CTRL` is 0;
-leave them wherever they are.
-
-### Indoors, no GNSS
-
-```
-EKF2_EV_CTRL 1        bit 0 only: horizontal position
-EKF2_GPS_CTRL 0       no GNSS indoors
-EKF2_HGT_REF 2        rangefinder as height reference, baro as aid
-EKF2_RNG_CTRL 2       always on (currently 1 = conditional on the vehicle)
-EKF2_RNG_POS_X/Y/Z    the TFmini's lever arm (currently all 0.0 — measure it)
-EKF2_EV_DELAY         measured camera+detector latency, in ms
-EKF2_EV_POS_X/Y/Z 0   the bridge already applies the camera lever arm
-EKF2_EV_NOISE_MD 0    use the variance the bridge publishes
-EKF2_OF_CTRL 0        no flow sensor fitted
-COM_DISARM_LAND 0     the land detector is meaningless in direct-actuator mode
-```
-
-Leave the RC failsafe and the kill switch alone.
+| `EKF2_RNG_POS_X/Y/Z` | measured | the rangefinder's lever arm; still unmeasured on this vehicle |
+| `EKF2_OF_CTRL` | **0** | no flow sensor is fitted |
+| `COM_DISARM_LAND` | **0** | the land detector is meaningless in offboard direct-actuator mode |
+| `NAV_RCL_ACT` | **2** (Return) | RC-loss action |
 
 ## 4. The extrinsic check — do this first, on the ground
 
 ```bash
 MicroXRCEAgent serial --dev /dev/ttyAMA0 -b 921600        # adjust to your wiring
-ros2 launch px4_offboard_lowlevel t2_hw.launch.py camera_only:=true
-ros2 topic echo /landing/tag_in_body
+ros2 launch tiltrotor_stsmc_landing t2_hw.launch.py camera_only:=true
+ros2 topic echo /landing/tag_in_body          # from extrinsic_check_node
 ```
 
 Nothing that can command the aircraft is started. Move the **aircraft**, not the
@@ -229,7 +193,7 @@ Fix with `camera_rotation_z_deg` / `camera_rotation_x_deg` in the yaml.
 ## 5. Bench, props off
 
 ```bash
-ros2 launch px4_offboard_lowlevel t2_hw.launch.py controller_type:=stsmc
+ros2 launch tiltrotor_stsmc_landing t2_hw.launch.py controller_type:=stsmc
 ros2 topic echo /landing/wrench          # published before the offboard gate
 ```
 
@@ -243,30 +207,27 @@ PX4's allocator is bypassed in direct-actuator mode, so `CA_SV_TL*_MINA/MAXA` ar
 ## 6. Flying, in order
 
 Take off **manually on the RC in Altitude mode** every time. The camera sits
-~5 mm above the tag on the gear, so nothing decodes on the pad and there is no
-horizontal aiding during the climb. Confirm `xy_valid` before handing over.
+~5 mm above the tag on the gear, so nothing decodes on the pad. Confirm
+`xy_valid` before handing over.
 
 ```bash
-# 1  PX4's own controller holds station on the tag
-ros2 launch px4_offboard_lowlevel t2_hw.launch.py controller_type:=px4
+# 1  PX4's own controller holds station
+ros2 launch tiltrotor_stsmc_landing t2_hw.launch.py controller_type:=px4
 
 # 2  same, with steps
-ros2 launch px4_offboard_lowlevel t2_hw.launch.py controller_type:=px4 enable_steps:=true
+ros2 launch tiltrotor_stsmc_landing t2_hw.launch.py controller_type:=px4 enable_steps:=true
 
 # 3  the STSMC
-ros2 launch px4_offboard_lowlevel t2_hw.launch.py controller_type:=stsmc
-ros2 launch px4_offboard_lowlevel t2_hw.launch.py controller_type:=stsmc enable_steps:=true
+ros2 launch tiltrotor_stsmc_landing t2_hw.launch.py controller_type:=stsmc
+ros2 launch tiltrotor_stsmc_landing t2_hw.launch.py controller_type:=stsmc enable_steps:=true
+
+# 4  the landing
+ros2 launch tiltrotor_stsmc_landing t2_hw.launch.py trajectory:=landing controller_type:=stsmc
 ```
 
 Step 1 is the one not to skip: it uses none of this project's control code, so if
 it cannot hold, the estimate is the problem and nothing measured later means
 anything.
-
-**Losing the tag loses your entire horizontal estimate.** EKF2 falls straight
-back to fake-position fusion, mid-flight, with no warning on any topic the
-controller reads — measured in SITL as a 49 m departure while the estimate
-reported a perfect hold. Keep a finger on the mode switch and rehearse "tag out
-of frame" as an abort.
 
 ## Pre-flight checklist
 
@@ -304,14 +265,13 @@ Grouped by risk, not by convenience. Everything in A is done with props OFF.
 
 ### B. Manual flight, RC only, no offboard
 
-- [ ] Hover in Altitude mode and **keep the ULog**. Read the steady
-      `actuator_motors` value: this config predicts **~0.65**, and it is the
-      single most likely thing to be wrong, because `omega_to_pwm_coefficient` is
-      still the x500's. A large discrepancy means the aircraft will jump or sag at
-      handover. Correct `x_0` so the curve passes through the measured point.
-- [ ] While hovering over the tag, confirm the estimator has actually taken the
-      tag: `cs_ev_pos: True` in `estimator_status_flags`, `xy_valid: True`, and
-      sane innovations in `estimator_aid_src_ev_pos`.
+- [ ] Hover in Altitude mode and **keep the ULog**. The steady `actuator_motors`
+      value checks the rotor curve `omega_to_pwm_coefficient`: its `x_0` was
+      identified this way from the September 2026 hovers (see
+      `t2_hw_param.yaml`). Re-check it after any change to motors, propellers or
+      battery; a wrong curve makes the aircraft jump or sag at handover.
+- [ ] While hovering, confirm `xy_valid: True` and GNSS fusion (`cs_gnss_pos:
+      True` in `estimator_status_flags`).
 - [ ] **Position mode, then let go of the sticks.** No offboard, none of this
       project's control code. If it cannot hold here, the estimate is the problem
       and nothing measured afterwards means anything.
@@ -321,13 +281,7 @@ Grouped by risk, not by convenience. Everything in A is done with props OFF.
 - [ ] `controller_type:=px4` hold, then `enable_steps:=true`.
 - [ ] `controller_type:=stsmc` hold, then steps.
 
-Losing the tag loses the whole horizontal estimate, mid-flight, with no warning on
-any topic the controller reads. Rehearse it as an abort: hand back to Altitude
-mode on the RC.
-
 ## Still open
 
-- Hover once and compare the steady `actuator_motors` value against the ~0.65
-  this config predicts. `omega_to_pwm_coefficient` is still the x500's.
 - Weigh the aircraft; CAD says 2363 g, the config now says 2387 g.
 - `EKF2_RNG_POS_*` are 0.0 on the vehicle and the TFmini's lever arm is unmeasured.

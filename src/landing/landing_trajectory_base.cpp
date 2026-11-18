@@ -1,12 +1,12 @@
 // ROS plumbing and the control cycle of the landing guidance. The guidance
 // itself (the four phases) is in landing_phases.cpp.
 
-#include "px4_offboard_lowlevel/landing/landing_trajectory_base.h"
+#include "tiltrotor_stsmc_landing/landing/landing_trajectory_base.h"
 
 #include <algorithm>
 #include <limits>
 
-#include "px4_offboard_lowlevel/common/px4_frame_conversions.h"
+#include "tiltrotor_stsmc_landing/common/px4_frame_conversions.h"
 
 LandingTrajectoryNodeBase::LandingTrajectoryNodeBase(const std::string &node_name)
     : Node(node_name) {

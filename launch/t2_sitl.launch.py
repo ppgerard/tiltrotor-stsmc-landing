@@ -1,7 +1,7 @@
 """T2 in SITL: the controller and a trajectory source. PX4, Gazebo and the
 uXRCE-DDS agent must already be running.
 
-    ros2 launch px4_offboard_lowlevel t2_sitl.launch.py trajectory:=landing \
+    ros2 launch tiltrotor_stsmc_landing t2_sitl.launch.py trajectory:=landing \
         controller_type:=stsmc thesis_config:=stsmc_geometric
 
 thesis_config loads one of the overlays in config/thesis/ after the default
@@ -17,7 +17,7 @@ from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-PACKAGE = 'px4_offboard_lowlevel'
+PACKAGE = 'tiltrotor_stsmc_landing'
 
 
 def _nodes(context):

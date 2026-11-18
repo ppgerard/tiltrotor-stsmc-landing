@@ -41,8 +41,8 @@
 #include <px4_msgs/msg/offboard_control_mode.hpp>
 #include <px4_msgs/msg/trajectory_setpoint.hpp>
 
-#include "px4_offboard_lowlevel/common/control_config.h"
-#include "px4_offboard_lowlevel/common/px4_frame_conversions.h"
+#include "tiltrotor_stsmc_landing/common/control_config.h"
+#include "tiltrotor_stsmc_landing/common/px4_frame_conversions.h"
 
 class HoverNode : public rclcpp::Node {
  public:

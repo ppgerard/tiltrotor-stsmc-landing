@@ -57,8 +57,8 @@
 
 #include "rclcpp/rclcpp.hpp"
 
-#include "px4_offboard_lowlevel/control/actuator_allocator.h"
-#include "px4_offboard_lowlevel/control/controller_base.h"
+#include "tiltrotor_stsmc_landing/control/actuator_allocator.h"
+#include "tiltrotor_stsmc_landing/control/controller_base.h"
 
 class ControllerNode : public rclcpp::Node {
 public:

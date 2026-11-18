@@ -23,8 +23,8 @@
  *    adds stiffness at the outer-loop bandwidth and little at the crossover.
  ****************************************************************************/
 
-#ifndef PX4_OFFBOARD_STA_REACHING_LAW_H
-#define PX4_OFFBOARD_STA_REACHING_LAW_H
+#ifndef TILTROTOR_STSMC_LANDING_STA_REACHING_LAW_H
+#define TILTROTOR_STSMC_LANDING_STA_REACHING_LAW_H
 
 #include <algorithm>
 #include <cmath>
@@ -128,4 +128,4 @@ inline void addTerminalSurface(Eigen::Vector3d &s, const Eigen::Vector3d &e_p,
 
 }  // namespace px4_offboard
 
-#endif  // PX4_OFFBOARD_STA_REACHING_LAW_H
+#endif  // TILTROTOR_STSMC_LANDING_STA_REACHING_LAW_H

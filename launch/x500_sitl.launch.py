@@ -11,19 +11,19 @@ from launch_ros.actions import Node
 
 def generate_launch_description():
    config_1 = os.path.join(
-      get_package_share_directory('px4_offboard_lowlevel'),
+      get_package_share_directory('tiltrotor_stsmc_landing'),
       'config', 'uav_parameters',
       'x500_param.yaml'
       )
 
    config_2 = os.path.join(
-      get_package_share_directory('px4_offboard_lowlevel'),
+      get_package_share_directory('tiltrotor_stsmc_landing'),
       'config', 'sitl',
       'sitl_params.yaml'
       )
 
    config_3 = os.path.join(
-      get_package_share_directory('px4_offboard_lowlevel'),
+      get_package_share_directory('tiltrotor_stsmc_landing'),
       'config', 'controller',
       'initial_gains_x500.yaml'
       )
@@ -49,28 +49,28 @@ def generate_launch_description():
       # Controller. Not launched for 'px4_landing', which bypasses it and
       # sends setpoints straight to PX4 (running both would fight for control).
       Node(
-         package='px4_offboard_lowlevel',
+         package='tiltrotor_stsmc_landing',
          executable='offboard_controller_node',
          name='offboard_controller',
          parameters=[config_1, config_2, config_3, {'controller_type': controller_type}],
          condition=IfCondition(NotEqualsSubstitution(trajectory, 'px4_landing')),
       ),
       Node(
-         package='px4_offboard_lowlevel',
+         package='tiltrotor_stsmc_landing',
          executable='landing_trajectory_node',
          name='landing_trajectory_publisher',
          parameters=[config_1],
          condition=IfCondition(EqualsSubstitution(trajectory, 'landing')),
       ),
       Node(
-         package='px4_offboard_lowlevel',
+         package='tiltrotor_stsmc_landing',
          executable='px4_offboard_landing_node',
          name='px4_offboard_trajectory_publisher',
          parameters=[config_1],
          condition=IfCondition(EqualsSubstitution(trajectory, 'px4_landing')),
       ),
       Node(
-         package='px4_offboard_lowlevel',
+         package='tiltrotor_stsmc_landing',
          executable='steps_publisher_node',
          name='steps_publisher',
          condition=IfCondition(EqualsSubstitution(trajectory, 'tuning')),

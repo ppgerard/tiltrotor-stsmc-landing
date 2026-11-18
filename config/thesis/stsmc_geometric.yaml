@@ -2,7 +2,7 @@
 # attitude controller (the "geometric STSMC" arm of the thesis Monte-Carlo
 # campaigns). An overlay on the default files: load it last, e.g.
 #
-#   ros2 launch px4_offboard_lowlevel t2_sitl.launch.py trajectory:=landing \
+#   ros2 launch tiltrotor_stsmc_landing t2_sitl.launch.py trajectory:=landing \
 #       controller_type:=stsmc thesis_config:=stsmc_geometric
 #
 # Together with the defaults it reproduces, key for key, the configuration the

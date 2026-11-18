@@ -1,5 +1,5 @@
-#ifndef PX4_OFFBOARD_LOWLEVEL_CAMERA_EXTRINSICS_H
-#define PX4_OFFBOARD_LOWLEVEL_CAMERA_EXTRINSICS_H
+#ifndef TILTROTOR_STSMC_LANDING_CAMERA_EXTRINSICS_H
+#define TILTROTOR_STSMC_LANDING_CAMERA_EXTRINSICS_H
 
 #include <Eigen/Dense>
 #include <cmath>
@@ -39,4 +39,4 @@ inline Eigen::Matrix3d bodyFromCameraOptical(double rot_z_deg = 90.0,
 
 }  // namespace px4_offboard
 
-#endif  // PX4_OFFBOARD_LOWLEVEL_CAMERA_EXTRINSICS_H
+#endif  // TILTROTOR_STSMC_LANDING_CAMERA_EXTRINSICS_H

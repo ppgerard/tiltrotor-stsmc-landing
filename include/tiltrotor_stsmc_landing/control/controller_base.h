@@ -40,7 +40,7 @@
 
 #include <eigen3/Eigen/Eigen>
 
-#include "px4_offboard_lowlevel/common/control_config.h"
+#include "tiltrotor_stsmc_landing/common/control_config.h"
 
 namespace px4_offboard {
 

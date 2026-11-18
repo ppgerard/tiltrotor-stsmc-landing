@@ -1,5 +1,5 @@
-#ifndef PX4_OFFBOARD_LOWLEVEL_CONTROL_CONFIG_H
-#define PX4_OFFBOARD_LOWLEVEL_CONTROL_CONFIG_H
+#ifndef TILTROTOR_STSMC_LANDING_CONTROL_CONFIG_H
+#define TILTROTOR_STSMC_LANDING_CONTROL_CONFIG_H
 
 namespace px4_offboard {
 
@@ -14,4 +14,4 @@ inline constexpr double kControlPeriodSeconds = 0.01;
 
 }  // namespace px4_offboard
 
-#endif  // PX4_OFFBOARD_LOWLEVEL_CONTROL_CONFIG_H
+#endif  // TILTROTOR_STSMC_LANDING_CONTROL_CONFIG_H
