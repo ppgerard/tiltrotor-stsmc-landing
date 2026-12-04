@@ -12,6 +12,7 @@
 
 #include "rclcpp/rclcpp.hpp"
 
+#include "tiltrotor_stsmc_landing/landing/heading_planner.h"
 #include "tiltrotor_stsmc_landing/landing/range_geometry.h"
 #include "tiltrotor_stsmc_landing/landing/relative_state_filter.h"
 
@@ -95,6 +96,47 @@ struct LandingParameters {
   // The alignment timeout commits regardless of XY error; this refuses beyond
   // it [m] (0 = no limit), leaving the tag-loss ladder to decide.
   double commit_fallback_xy_max = 0.0;
+
+  // ---- Heading (landing/heading_planner.h) ----------------------------------------
+  // heading_mode: platform (0, every result before 1 Dec 2026) | fixed | wind | free.
+  // fixed takes heading_fixed_deg (ENU), overridden by the HEADING_FIXED_DEG
+  // environment variable when set (the harness's per-draw oracle: nose into the
+  // true wind).
+  HeadingPlannerConfig heading;
+  std::string heading_mode_name = "platform";
+  // Where the wind mode reads the wind force: the controller's estimate on
+  // /landing/f_ext (observer), or the lean needed to hold station (lean, for
+  // arms whose controller publishes no estimate, i.e. PX4).
+  bool heading_from_lean = false;
+  // lean_momentum: the lean corrected for the vehicle's own acceleration
+  // (landing::LeanWindObserver), so a manoeuvre is not read as wind.
+  bool heading_lean_momentum = false;
+  double heading_lean_observer_gain = 1.0;  // [rad/s]
+  // Hold the heading from the start of the descent (Phase 2) instead of from the
+  // commit: it is chosen in the settled hold, and nothing near the ground can
+  // then turn the aircraft through its own reaction to a gust.
+  bool heading_freeze_at_descent = false;
+  // The lean alone misses the force a tiltrotor makes with its NACELLES: PX4's
+  // airframe holds station facing the wind with forward tilt (VT_FWD_THRUST_EN),
+  // fuselage level. So the lean source rebuilds the thrust vector from PX4's
+  // own outputs on /fmu/out/actuator_{motors,servos}: rotors 0 and 1 tilt on
+  // these servo indices (SITL 4/5 after the four surfaces; hardware 3/4), over
+  // [tilt_min, tilt_max] deg; rotor 2 does not tilt. Thrust ~ command^2.
+  int heading_tilt_servo_a = 4;
+  int heading_tilt_servo_b = 5;
+  double heading_tilt_min_deg = -7.0;
+  double heading_tilt_max_deg = 90.0;
+  // PX4 arm only: a disturbance-observer feedforward. The momentum observer on
+  // PX4's thrust vector (the same rebuild as the lean heading source, same form
+  // as the controllers' own observers) estimates the horizontal external force,
+  // and -f_hat/m is added to the TrajectorySetpoint acceleration, which PX4's
+  // position controller uses as feedforward. Off = bit-exact.
+  bool px4_wind_feedforward = false;
+  double px4_wind_feedforward_gain = 1.0;          // observer bandwidth [rad/s]
+  double px4_wind_feedforward_max_fraction = 0.6;  // |f_hat| <= this x m g
+  // Phase 1 waits at most this long, once airborne, for the heading to settle
+  // before it lets the descent start anyway [s].
+  double heading_settle_timeout = 30.0;
 };
 
 // Declares every landing parameter on `node`, reads it, and logs the summary

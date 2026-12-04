@@ -125,7 +125,10 @@ public:
         r_velocity_W_ = velocity_W;
         r_acceleration_W_ = acceleration_W;
         r_R_B_W_ = orientation_W.toRotationMatrix();
-        r_yaw = r_R_B_W_.eulerAngles(0, 1, 2)(2);
+        // atan2, not eulerAngles(0, 1, 2): Eigen returns that decomposition with
+        // its first angle in [0, pi], so the yaw can come back 180 deg off once a
+        // numerical zero in the roll lands negative. Same value at yaw 0.
+        r_yaw = std::atan2(r_R_B_W_(1, 0), r_R_B_W_(0, 0));
         r_yaw_rate = angular_velocity_B(2);
     }
 

@@ -51,7 +51,11 @@ private:
 
     Eigen::Vector3d position_NED = px4_frames::rotateVectorFromToENU_NED(r_position_W_);
     Eigen::Vector3d velocity_NED = px4_frames::rotateVectorFromToENU_NED(r_velocity_W_);
-    Eigen::Vector3d acceleration_NED = px4_frames::rotateVectorFromToENU_NED(r_acceleration_W_);
+    // The disturbance-observer feedforward (zero unless px4_wind_feedforward):
+    // cancel the estimated external force, a_ff = -f_hat / m.
+    Eigen::Vector3d acceleration_W = r_acceleration_W_;
+    acceleration_W.head<2>() += windFeedforwardAcceleration();
+    Eigen::Vector3d acceleration_NED = px4_frames::rotateVectorFromToENU_NED(acceleration_W);
 
     setpoint.position[0] = position_NED(0);
     setpoint.position[1] = position_NED(1);
@@ -72,7 +76,16 @@ private:
     // (effective Cd*A 0.0715 against 0.178) and it made the baseline unfair.
     // PX4_YAW_SP_DEG (NED degrees) pins PX4 to the same heading the STSMC holds.
     // Unset -> NaN -> bit-exact the previous behaviour.
-    {
+    // A heading mode other than platform takes over: the guidance's heading,
+    // converted to NED (psi_NED = pi/2 - psi_ENU); free -> NaN, PX4 holds none.
+    if (headingMode() != landing::HeadingMode::kPlatform) {
+      if (headingMode() == landing::HeadingMode::kFree) {
+        setpoint.yaw = std::numeric_limits<float>::quiet_NaN();
+      } else {
+        setpoint.yaw = static_cast<float>(landing::wrapAngle(M_PI / 2.0 - headingReference()));
+      }
+      setpoint.yawspeed = std::numeric_limits<float>::quiet_NaN();
+    } else {
       static const char *yaw_env = std::getenv("PX4_YAW_SP_DEG");
       if (yaw_env != nullptr && yaw_env[0] != '\0') {
         setpoint.yaw = static_cast<float>(std::atof(yaw_env) * M_PI / 180.0);

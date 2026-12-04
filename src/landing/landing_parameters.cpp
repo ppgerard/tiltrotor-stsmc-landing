@@ -1,6 +1,7 @@
 #include "tiltrotor_stsmc_landing/landing/landing_parameters.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <vector>
 
 #include "tiltrotor_stsmc_landing/common/camera_extrinsics.h"
@@ -79,6 +80,86 @@ LandingParameters loadLandingParameters(rclcpp::Node &node) {
   p.commit_fallback_xy_max = declareDouble(node, "commit_fallback_xy_max", 0.0);
   RCLCPP_INFO(logger, "Guidance XY authority: phase1 %.2f m/s, phase2 %.2f m/s, phase2 accel %.2f m/s2",
               p.max_velocity_xy, p.phase2_max_velocity_xy, p.phase2_max_acceleration_xy);
+
+  // ---- Heading -------------------------------------------------------------------------------
+  p.heading_mode_name =
+      node.declare_parameter(std::string(kPrefix) + "heading_mode", std::string("platform"));
+  HeadingPlannerConfig &h = p.heading;
+  if (p.heading_mode_name == "fixed") {
+    h.mode = HeadingMode::kFixed;
+  } else if (p.heading_mode_name == "wind") {
+    h.mode = HeadingMode::kWind;
+  } else if (p.heading_mode_name == "free") {
+    h.mode = HeadingMode::kFree;
+  } else {
+    h.mode = HeadingMode::kPlatform;
+    if (p.heading_mode_name != "platform") {
+      RCLCPP_WARN(logger, "Unknown heading_mode '%s'; holding the platform heading. "
+                  "Valid values: platform, fixed, wind, free.", p.heading_mode_name.c_str());
+      p.heading_mode_name = "platform";
+    }
+  }
+  double fixed_deg = declareDouble(node, "heading_fixed_deg", 0.0);
+  const char *fixed_env = std::getenv("HEADING_FIXED_DEG");
+  const bool fixed_from_env = fixed_env != nullptr && fixed_env[0] != '\0';
+  if (fixed_from_env) {
+    fixed_deg = std::atof(fixed_env);
+  }
+  h.fixed_heading = fixed_deg * M_PI / 180.0;
+  h.gain = declareDouble(node, "heading_gain", h.gain);
+  h.rate_max = declareDouble(node, "heading_rate_max_deg", h.rate_max * 180.0 / M_PI) * M_PI / 180.0;
+  h.direction_tau = declareDouble(node, "heading_direction_tau", h.direction_tau);
+  h.magnitude_tau = declareDouble(node, "heading_magnitude_tau", h.magnitude_tau);
+  h.force_on = declareDouble(node, "heading_force_on", h.force_on);
+  h.force_off = declareDouble(node, "heading_force_off", h.force_off);
+  h.settle_tolerance =
+      declareDouble(node, "heading_settle_tolerance_deg", h.settle_tolerance * 180.0 / M_PI) * M_PI / 180.0;
+  h.min_observe = declareDouble(node, "heading_min_observe", h.min_observe);
+  p.heading_settle_timeout = declareDouble(node, "heading_settle_timeout", p.heading_settle_timeout);
+  const std::string source =
+      node.declare_parameter(std::string(kPrefix) + "heading_force_source", std::string("observer"));
+  p.heading_from_lean = (source == "lean" || source == "lean_momentum");
+  p.heading_lean_momentum = (source == "lean_momentum");
+  if (source != "observer" && source != "lean" && source != "lean_momentum") {
+    RCLCPP_WARN(logger, "Unknown heading_force_source '%s'; using the observer.", source.c_str());
+  }
+  p.heading_lean_observer_gain =
+      declareDouble(node, "heading_lean_observer_gain", p.heading_lean_observer_gain);
+  p.heading_freeze_at_descent = node.declare_parameter(
+      std::string(kPrefix) + "heading_freeze_at_descent", p.heading_freeze_at_descent);
+  p.heading_tilt_servo_a = static_cast<int>(
+      node.declare_parameter(std::string(kPrefix) + "heading_tilt_servo_a", int64_t{4}));
+  p.heading_tilt_servo_b = static_cast<int>(
+      node.declare_parameter(std::string(kPrefix) + "heading_tilt_servo_b", int64_t{5}));
+  p.px4_wind_feedforward = node.declare_parameter(
+      std::string(kPrefix) + "px4_wind_feedforward", p.px4_wind_feedforward);
+  p.px4_wind_feedforward_gain =
+      declareDouble(node, "px4_wind_feedforward_gain", p.px4_wind_feedforward_gain);
+  p.px4_wind_feedforward_max_fraction =
+      declareDouble(node, "px4_wind_feedforward_max_fraction", p.px4_wind_feedforward_max_fraction);
+  if (p.px4_wind_feedforward) {
+    RCLCPP_INFO(logger, "PX4 wind feedforward: ON, observer %.2f rad/s, bound %.2f m g",
+                p.px4_wind_feedforward_gain, p.px4_wind_feedforward_max_fraction);
+  }
+  p.heading_tilt_min_deg = declareDouble(node, "heading_tilt_min_deg", -7.0);
+  p.heading_tilt_max_deg = declareDouble(node, "heading_tilt_max_deg", 90.0);
+  if (h.mode == HeadingMode::kPlatform) {
+    RCLCPP_INFO(logger, "Heading mode: platform (heading 0)");
+  } else if (h.mode == HeadingMode::kFixed) {
+    RCLCPP_INFO(logger, "Heading mode: fixed at %.1f deg ENU%s, turning at <= %.0f deg/s", fixed_deg,
+                fixed_from_env ? " (from HEADING_FIXED_DEG)" : "", h.rate_max * 180.0 / M_PI);
+  } else if (h.mode == HeadingMode::kWind) {
+    RCLCPP_INFO(logger, "Heading mode: wind, force from %s, gate %.2f/%.2f N, gain %.2f /s, "
+                "<= %.0f deg/s", p.heading_lean_momentum ? "the lean corrected for acceleration"
+                : p.heading_from_lean ? "the lean" : "/landing/f_ext", h.force_on,
+                h.force_off, h.gain, h.rate_max * 180.0 / M_PI);
+  } else {
+    RCLCPP_INFO(logger, "Heading mode: free (reference follows the measured heading)");
+  }
+  if (h.mode != HeadingMode::kPlatform && h.mode != HeadingMode::kFree) {
+    RCLCPP_INFO(logger, "Heading held from %s", p.heading_freeze_at_descent
+                ? "the start of the descent (Phase 2)" : "the commit");
+  }
 
   // ---- Estimator selection -----------------------------------------------------------------
   p.estimator_name = node.declare_parameter(std::string(kPrefix) + "estimator", std::string("ekf"));

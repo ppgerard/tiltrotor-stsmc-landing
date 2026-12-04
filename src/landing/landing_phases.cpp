@@ -131,9 +131,25 @@ void LandingTrajectoryNodeBase::checkPhase1To2Transition() {
   const bool settled = xy_error < params_.xy_error_threshold && z_error < kHoldAltitudeError &&
                        std::abs(climb_rate) < kSettledVelocityZ;
 
+  // Facing where it was asked to (always true at the platform heading), or
+  // given up waiting: the heading must never be able to block a landing.
+  bool heading_ok = heading_.settled(measuredYaw());
+  if (!heading_ok && heading_.started() &&
+      (this->now() - heading_start_time_).seconds() > params_.heading_settle_timeout) {
+    heading_ok = true;
+    if (!heading_timeout_logged_) {
+      heading_timeout_logged_ = true;
+      RCLCPP_WARN(this->get_logger(),
+                  "Heading not settled after %.0f s (reference %.1f, target %.1f, measured %.1f "
+                  "deg); the descent may start anyway.", params_.heading_settle_timeout,
+                  heading_.reference() * 180.0 / M_PI, heading_.targetSlow() * 180.0 / M_PI,
+                  measuredYaw() * 180.0 / M_PI);
+    }
+  }
+
   // Descend only once airborne and once this stack is the one flying: Phase 2
   // integrates its reference open-loop and assumes the vehicle follows it.
-  if (settled && tag_visible && airborne_ && offboard_active_) {
+  if (settled && tag_visible && airborne_ && offboard_active_ && heading_ok) {
     if (!phase2_transition_flag_) {
       phase2_transition_start_time_ = std::chrono::high_resolution_clock::now();
       phase2_transition_flag_ = true;
@@ -143,6 +159,12 @@ void LandingTrajectoryNodeBase::checkPhase1To2Transition() {
       RCLCPP_INFO(this->get_logger(),
                   "Transitioning to Phase 2 (XY error=%.3f m, altitude error=%.3f m, vz=%.2f m/s)",
                   xy_error, z_error, climb_rate);
+      if (heading_.enabled()) {
+        RCLCPP_INFO(this->get_logger(),
+                    "Heading at Phase 2: reference %.1f, target %.1f, measured %.1f deg%s",
+                    heading_.reference() * 180.0 / M_PI, heading_.targetSlow() * 180.0 / M_PI,
+                    measuredYaw() * 180.0 / M_PI, heading_.following() ? " (following the wind)" : "");
+      }
       phase_ = Phase::PHASE_2;
       phase2_transition_flag_ = false;
     }
@@ -300,6 +322,10 @@ void LandingTrajectoryNodeBase::enterCommitPhase(double xy_error) {
               "Transitioning to Phase 3 (Commit) - altitude=%.3f m, XY error=%.3f m, descending at %.2f m/s "
               "(altitude reference re-anchored, drift was %+.3f m)",
               landingEstimate()(2), xy_error, params_.commit_descent_rate, reference_drift);
+  if (heading_.enabled()) {
+    RCLCPP_INFO(this->get_logger(), "Heading frozen for the commit: reference %.1f, measured %.1f deg",
+                heading_.reference() * 180.0 / M_PI, measuredYaw() * 180.0 / M_PI);
+  }
 }
 
 // The commit-descent ramp: its own cap, or the Phase 2 one when unset. The two

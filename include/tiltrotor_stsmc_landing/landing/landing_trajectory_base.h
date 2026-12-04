@@ -37,6 +37,8 @@
 #include <eigen3/Eigen/Eigen>
 #include <geometry_msgs/msg/vector3.hpp>
 #include <geometry_msgs/msg/wrench_stamped.hpp>
+#include <px4_msgs/msg/actuator_motors.hpp>
+#include <px4_msgs/msg/actuator_servos.hpp>
 #include <px4_msgs/msg/distance_sensor.hpp>
 #include <px4_msgs/msg/vehicle_command.hpp>
 #include <px4_msgs/msg/vehicle_land_detected.hpp>
@@ -70,6 +72,15 @@ protected:
   // Called after every published setpoint, for nodes that also forward it
   // somewhere else (e.g. straight to PX4). No-op by default.
   virtual void onSetpointPublished() {}
+
+  // The heading published with the reference [rad, world ENU], and how it is chosen.
+  double headingReference() const { return heading_.reference(); }
+  landing::HeadingMode headingMode() const { return params_.heading.mode; }
+  // The disturbance-observer feedforward acceleration, world ENU XY [m/s^2]
+  // (-f_hat/m); zero unless px4_wind_feedforward.
+  Eigen::Vector2d windFeedforwardAcceleration() const {
+    return -wind_ff_force_W_ / kMassForDriftPrediction;
+  }
 
   // The reference published every cycle, world ENU.
   Eigen::Vector3d r_position_W_ = Eigen::Vector3d::Zero();
@@ -108,6 +119,15 @@ private:
   double nodeSeconds() const { return this->now().seconds(); }
 
   void publishTrajectoryPoint();
+  // One cycle of the heading planner (before every published setpoint).
+  void updateHeading();
+  // The horizontal force holding station against the wind, from PX4's thrust
+  // vector (rotor commands and nacelle tilts) and the attitude; the plain lean
+  // when no actuator output has arrived. false when it cannot be formed.
+  bool leanWindForce(Eigen::Vector2d &force) const;
+  // PX4 arm: the disturbance-observer feedforward (px4_wind_feedforward).
+  void updateWindFeedforward();
+  double measuredYaw() const { return landing::yawOfRotation(drone_orientation_W_.toRotationMatrix()); }
   void publishPlatformPosition();
   void publishDiagnostics();
   // SITL: groundtruth minus estimate. Hardware (no groundtruth): the estimate.
@@ -178,6 +198,13 @@ private:
   landing::TagLossSupervisor tag_loss_;
   landing::ContactDetector contact_;
   landing::ReferenceModel reference_model_;
+  landing::HeadingPlanner heading_;
+  landing::LeanWindObserver lean_observer_;
+  landing::LeanWindObserver wind_ff_observer_;
+  // External-force estimate fed forward to PX4, world XY [N]; zero when off.
+  Eigen::Vector2d wind_ff_force_W_ = Eigen::Vector2d::Zero();
+  rclcpp::Time heading_start_time_;
+  bool heading_timeout_logged_ = false;
   std::unique_ptr<DiagnosticsPublisher> diagnostics_;
 
   // ---- Guidance state --------------------------------------------------------------
@@ -213,6 +240,12 @@ private:
   // prediction of the commit descent.
   Eigen::Vector2d f_ext_vec_ = Eigen::Vector2d::Zero();
   bool f_ext_received_ = false;
+  // PX4's actuator outputs, for the lean heading source only.
+  float motor_cmd_[3] = {0.0f, 0.0f, 0.0f};
+  float tilt_cmd_[2] = {0.0f, 0.0f};
+  bool actuators_received_ = false;
+  rclcpp::Subscription<px4_msgs::msg::ActuatorMotors>::SharedPtr actuator_motors_sub_;
+  rclcpp::Subscription<px4_msgs::msg::ActuatorServos>::SharedPtr actuator_servos_sub_;
   // Groundtruth exists only in the simulator (see truthError()).
   Eigen::Vector3d groundtruth_position_W_ = Eigen::Vector3d::Zero();
   Eigen::Vector3d groundtruth_velocity_W_ = Eigen::Vector3d::Zero();
@@ -223,6 +256,8 @@ private:
   std::shared_ptr<tf2_ros::TransformListener> tf_listener_;
   rclcpp::Publisher<trajectory_msgs::msg::MultiDOFJointTrajectoryPoint>::SharedPtr trajectory_publisher_;
   rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr platform_position_pub_;
+  // /landing/heading: x reference, y target, z measured [rad, world ENU].
+  rclcpp::Publisher<geometry_msgs::msg::Vector3>::SharedPtr heading_pub_;
   rclcpp::Publisher<px4_msgs::msg::VehicleCommand>::SharedPtr vehicle_command_pub_;
   rclcpp::Subscription<px4_msgs::msg::VehicleOdometry>::SharedPtr odometry_sub_;
   rclcpp::Subscription<px4_msgs::msg::VehicleLocalPosition>::SharedPtr groundtruth_sub_;

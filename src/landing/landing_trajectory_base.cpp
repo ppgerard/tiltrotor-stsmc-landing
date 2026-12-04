@@ -4,6 +4,7 @@
 #include "tiltrotor_stsmc_landing/landing/landing_trajectory_base.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 #include "tiltrotor_stsmc_landing/common/px4_frame_conversions.h"
@@ -18,7 +19,12 @@ LandingTrajectoryNodeBase::LandingTrajectoryNodeBase(const std::string &node_nam
               reference_model_.enabled() ? "3rd-order model" : "legacy LPF + difference",
               reference_model_.omega(), reference_model_.zeta());
 
+  heading_ = landing::HeadingPlanner(params_.heading);
+  lean_observer_ = landing::LeanWindObserver(params_.heading_lean_observer_gain);
+  wind_ff_observer_ = landing::LeanWindObserver(params_.px4_wind_feedforward_gain);
+
   const rclcpp::Time now = this->now();
+  heading_start_time_ = now;
   tag_pose_.configure(params_.camera_frame_id, params_.platform_frame_id, params_.R_body_camera,
                       params_.r_camera_body, now);
   relative_state_.configure(params_, now);
@@ -60,6 +66,20 @@ LandingTrajectoryNodeBase::LandingTrajectoryNodeBase(const std::string &node_nam
         f_ext_vec_.y() = msg->wrench.force.y;
         f_ext_received_ = true;
       });
+  if (params_.heading_from_lean || params_.px4_wind_feedforward) {
+    actuator_motors_sub_ = this->create_subscription<px4_msgs::msg::ActuatorMotors>(
+        "/fmu/out/actuator_motors", qos, [this](const px4_msgs::msg::ActuatorMotors::SharedPtr msg) {
+          for (int i = 0; i < 3; ++i) motor_cmd_[i] = msg->control[i];
+        });
+    actuator_servos_sub_ = this->create_subscription<px4_msgs::msg::ActuatorServos>(
+        "/fmu/out/actuator_servos", qos, [this](const px4_msgs::msg::ActuatorServos::SharedPtr msg) {
+          const int a = params_.heading_tilt_servo_a, b = params_.heading_tilt_servo_b;
+          if (a < 0 || a >= 8 || b < 0 || b >= 8) return;
+          tilt_cmd_[0] = msg->control[a];
+          tilt_cmd_[1] = msg->control[b];
+          actuators_received_ = true;
+        });
+  }
   land_detected_sub_ = this->create_subscription<px4_msgs::msg::VehicleLandDetected>(
       "/fmu/out/vehicle_land_detected", qos,
       std::bind(&LandingTrajectoryNodeBase::landDetectedCallback, this, _1));
@@ -83,6 +103,7 @@ LandingTrajectoryNodeBase::LandingTrajectoryNodeBase(const std::string &node_nam
       this->create_publisher<trajectory_msgs::msg::MultiDOFJointTrajectoryPoint>("command/trajectory", 10);
   platform_position_pub_ =
       this->create_publisher<geometry_msgs::msg::Vector3>("landing/platform_position", 10);
+  heading_pub_ = this->create_publisher<geometry_msgs::msg::Vector3>("landing/heading", 10);
   vehicle_command_pub_ =
       this->create_publisher<px4_msgs::msg::VehicleCommand>("/fmu/in/vehicle_command", 10);
   diagnostics_ = std::make_unique<DiagnosticsPublisher>(this);
@@ -156,6 +177,8 @@ void LandingTrajectoryNodeBase::controlCycle() {
 
   // The setpoint stream runs through touchdown: it keeps the vehicle in
   // offboard while the disarm is acknowledged.
+  updateHeading();
+  updateWindFeedforward();
   publishTrajectoryPoint();
   onSetpointPublished();
   publishPlatformPosition();
@@ -173,6 +196,7 @@ bool LandingTrajectoryNodeBase::handleInitializationDelay() {
   r_velocity_W_.setZero();
   r_acceleration_W_.setZero();
   reference_model_.reset();
+  updateHeading();
   publishTrajectoryPoint();
   onSetpointPublished();
   return true;
@@ -211,6 +235,9 @@ void LandingTrajectoryNodeBase::restartLanding() {
               static_cast<int>(phase_) + 1, tag_loss_.aborted() ? ", ABORTED" : "",
               tag_loss_.attempts());
   tag_loss_.restart();
+  heading_.restart();
+  lean_observer_.reset();
+  heading_timeout_logged_ = false;
   phase_ = Phase::PHASE_1;
   phase2_transition_flag_ = false;
   commit_wait_flag_ = false;
@@ -371,7 +398,13 @@ void LandingTrajectoryNodeBase::publishTrajectoryPoint() {
   point.transforms[0].translation.x = r_position_W_(0);
   point.transforms[0].translation.y = r_position_W_(1);
   point.transforms[0].translation.z = r_position_W_(2);
-  point.transforms[0].rotation.w = 1.0;  // yaw 0: the platform heading
+  if (heading_.enabled()) {
+    const double psi = heading_.reference();
+    point.transforms[0].rotation.w = std::cos(0.5 * psi);
+    point.transforms[0].rotation.z = std::sin(0.5 * psi);
+  } else {
+    point.transforms[0].rotation.w = 1.0;  // yaw 0: the platform heading
+  }
   point.velocities[0].linear.x = r_velocity_W_(0);
   point.velocities[0].linear.y = r_velocity_W_(1);
   point.velocities[0].linear.z = r_velocity_W_(2);
@@ -379,6 +412,102 @@ void LandingTrajectoryNodeBase::publishTrajectoryPoint() {
   point.accelerations[0].linear.y = r_acceleration_W_(1);
   point.accelerations[0].linear.z = r_acceleration_W_(2);
   trajectory_publisher_->publish(point);
+}
+
+// The heading planner. The wind force comes from the controller's estimate, or
+// from the lean that holds station against it: thrust T*b3 balances gravity and
+// the wind, so F_xy = -m g b3_xy / b3_z (steady hold; a tilted nacelle's force
+// is not in it, which is why the observer is preferred where one exists).
+// Turning starts once airborne and stops at the commit.
+void LandingTrajectoryNodeBase::updateHeading() {
+  if (!heading_.enabled()) {
+    return;
+  }
+  const bool was_started = heading_.started();
+  Eigen::Vector2d force = f_ext_vec_;
+  bool force_valid = f_ext_received_;
+  if (params_.heading_from_lean) {
+    force_valid = leanWindForce(force);
+    if (params_.heading_lean_momentum) {
+      // The lean is -F_thrust; the observer removes the vehicle's own acceleration.
+      if (!airborne_ || !force_valid) {
+        lean_observer_.reset();
+      } else {
+        force = lean_observer_.update(-force, drone_velocity_W_.head<2>(), kMassForDriftPrediction,
+                                      px4_offboard::kControlPeriodSeconds);
+      }
+    }
+  }
+  const bool freeze = phase_ == Phase::PHASE_3_COMMIT || phase_ == Phase::PHASE_4_TOUCHDOWN ||
+                      (params_.heading_freeze_at_descent && phase_ == Phase::PHASE_2);
+  heading_.update(force, force_valid, measuredYaw(), airborne_, freeze,
+                  px4_offboard::kControlPeriodSeconds);
+  if (heading_.started() && !was_started) {
+    heading_start_time_ = this->now();
+    RCLCPP_INFO(this->get_logger(), "Heading planner started at %.1f deg (airborne)",
+                heading_.reference() * 180.0 / M_PI);
+  }
+  if (params_.heading.mode == landing::HeadingMode::kWind && !params_.heading_from_lean &&
+      !f_ext_received_ && airborne_) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                         "Heading mode wind: nothing on /landing/f_ext, so the heading is held. "
+                         "Use heading_force_source: lean for a controller without an estimate.");
+  }
+}
+
+// The disturbance-observer feedforward for the PX4 arm. Runs only while this
+// stack flies the vehicle airborne and before touchdown; anywhere else the
+// estimate is reset and nothing is fed forward (on the pad the ground holds the
+// aircraft, and the observer would read that as wind).
+void LandingTrajectoryNodeBase::updateWindFeedforward() {
+  if (!params_.px4_wind_feedforward) {
+    return;
+  }
+  Eigen::Vector2d lean = Eigen::Vector2d::Zero();
+  const bool valid = leanWindForce(lean);
+  if (!airborne_ || !offboard_active_ || !valid || phase_ == Phase::PHASE_4_TOUCHDOWN) {
+    wind_ff_observer_.reset();
+    wind_ff_force_W_.setZero();
+    return;
+  }
+  // The lean is -F_thrust (scaled so the vertical part carries the weight).
+  Eigen::Vector2d f = wind_ff_observer_.update(-lean, drone_velocity_W_.head<2>(),
+                                               kMassForDriftPrediction,
+                                               px4_offboard::kControlPeriodSeconds);
+  const double bound = params_.px4_wind_feedforward_max_fraction * kMassForDriftPrediction * 9.81;
+  if (f.norm() > bound) {
+    f *= bound / f.norm();
+  }
+  wind_ff_force_W_ = f;
+  RCLCPP_INFO_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                       "Wind feedforward: f_hat (%.2f, %.2f) N, |a_ff| %.2f m/s^2",
+                       f.x(), f.y(), f.norm() / kMassForDriftPrediction);
+}
+
+bool LandingTrajectoryNodeBase::leanWindForce(Eigen::Vector2d &force) const {
+  Eigen::Vector3d thrust_B = Eigen::Vector3d::UnitZ();  // the plain lean
+  const auto finite = [](float v) { return std::isfinite(v); };
+  if (actuators_received_ && finite(tilt_cmd_[0]) && finite(tilt_cmd_[1]) &&
+      finite(motor_cmd_[0]) && finite(motor_cmd_[1]) && finite(motor_cmd_[2])) {
+    const double lo = params_.heading_tilt_min_deg * M_PI / 180.0;
+    const double hi = params_.heading_tilt_max_deg * M_PI / 180.0;
+    thrust_B.setZero();
+    for (int i = 0; i < 2; ++i) {
+      const double tilt = lo + 0.5 * (static_cast<double>(tilt_cmd_[i]) + 1.0) * (hi - lo);
+      const double t = static_cast<double>(motor_cmd_[i]) * motor_cmd_[i];
+      thrust_B += t * Eigen::Vector3d(std::sin(tilt), 0.0, std::cos(tilt));  // body FLU
+    }
+    thrust_B.z() += static_cast<double>(motor_cmd_[2]) * motor_cmd_[2];
+  }
+  const Eigen::Vector3d thrust_W = drone_orientation_W_.toRotationMatrix() * thrust_B;
+  if (thrust_W.z() < 0.5 * thrust_W.norm() || thrust_W.z() <= 0.0) {
+    force.setZero();
+    return false;
+  }
+  // Scale so the vertical part carries the weight; what is left horizontally is
+  // holding the aircraft against the wind, which pushes the opposite way.
+  force = -kMassForDriftPrediction * 9.81 * thrust_W.head<2>() / thrust_W.z();
+  return true;
 }
 
 // The steering estimate, as telemetry in every phase (nothing subscribes).
@@ -406,6 +535,13 @@ void LandingTrajectoryNodeBase::publishDiagnostics() {
     diagnostics_->publishGroundtruth(groundtruth_position_W_, groundtruth_velocity_W_, stamp);
   }
   diagnostics_->publishPhase(static_cast<int>(phase_), stamp);
+  {
+    geometry_msgs::msg::Vector3 h;
+    h.x = heading_.reference();
+    h.y = heading_.target();
+    h.z = measuredYaw();
+    heading_pub_->publish(h);
+  }
   diagnostics_->publishEstimatedPosition(truthError(tag_pose_.estimate()), stamp);
   diagnostics_->publishPositionRaw(truthError(tag_pose_.rawPosition()), stamp);
   diagnostics_->publishPlatformYaw(tag_pose_.platformYawFiltered(), tag_pose_.platformYawRaw(),
