@@ -83,6 +83,19 @@ inline void eigenOdometryFromPX4Msg(const px4_msgs::msg::VehicleOdometry::Shared
         Eigen::Vector3d(msg->angular_velocity[0], msg->angular_velocity[1], msg->angular_velocity[2]));
 }
 
+// PX4's sticks (ManualControlSetpoint: pitch + = forward, roll + = right, yaw + =
+// clockwise seen from above, throttle + = up) as scaled forward/right/up speeds,
+// to an ENU velocity in the frame of the ENU heading yaw_W (x-axis East, CCW +).
+// Right is FRD's +y, i.e. FLU's -y; the heading then rotates FLU into ENU.
+inline Eigen::Vector3d stickVelocityToENU(double forward, double right, double up, double yaw_W) {
+    return Eigen::AngleAxisd(yaw_W, Eigen::Vector3d::UnitZ()) * Eigen::Vector3d(forward, -right, up);
+}
+
+// The yaw stick's rate (clockwise +, as PX4) as an ENU yaw rate (counter-clockwise +).
+inline double stickYawRateToENU(double yaw_rate_clockwise) {
+    return -yaw_rate_clockwise;
+}
+
 }  // namespace px4_frames
 
 #endif  // TILTROTOR_STSMC_LANDING_PX4_FRAME_CONVERSIONS_H

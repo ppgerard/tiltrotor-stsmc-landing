@@ -69,6 +69,10 @@ ament_target_dependencies(steps_publisher_node rclcpp trajectory_msgs tf2)
 add_executable(hover_node src/trajectories/hover_node.cpp)
 ament_target_dependencies(hover_node rclcpp geometry_msgs trajectory_msgs px4_msgs Eigen3)
 
+# RC pilot mode: the sticks fly your controllers in offboard (trajectory:=rc).
+add_executable(rc_pilot_node src/trajectories/rc_pilot_node.cpp)
+ament_target_dependencies(rc_pilot_node rclcpp trajectory_msgs px4_msgs Eigen3)
+
 install(TARGETS
   offboard_controller_node
   landing_trajectory_node
@@ -76,6 +80,7 @@ install(TARGETS
   extrinsic_check_node
   steps_publisher_node
   hover_node
+  rc_pilot_node
   DESTINATION lib/${PROJECT_NAME})
 
 install(PROGRAMS
@@ -108,6 +113,12 @@ if(BUILD_TESTING)
                  src/control/indi_controller.cpp src/control/st_smc_controller.cpp)
   target_link_libraries(indi_controller_test Eigen3::Eigen)
   add_test(NAME indi_controller_test COMMAND indi_controller_test)
+
+  # RC pilot mapping: ROS-free logic; px4_msgs only for the frame header's includes.
+  add_executable(rc_pilot_test test/rc_pilot_test.cpp)
+  target_link_libraries(rc_pilot_test Eigen3::Eigen)
+  ament_target_dependencies(rc_pilot_test px4_msgs)
+  add_test(NAME rc_pilot_test COMMAND rc_pilot_test)
 endif()
 
 ament_package()

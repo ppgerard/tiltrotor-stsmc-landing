@@ -55,8 +55,12 @@ def _nodes(context):
     elif trajectory == 'tuning':
         nodes.append(Node(package=PACKAGE, executable='steps_publisher_node',
                           name='steps_publisher'))
+    elif trajectory == 'rc':
+        # RC pilot mode: the sticks fly the controller (docs/knowledge/rc-pilot-mode.md).
+        nodes.append(Node(package=PACKAGE, executable='rc_pilot_node', name='rc_pilot',
+                          parameters=[sitl]))
     elif trajectory != 'none':
-        raise RuntimeError(f"trajectory '{trajectory}': expected none, landing, px4_landing or tuning")
+        raise RuntimeError(f"trajectory '{trajectory}': expected none, landing, px4_landing, tuning or rc")
     return nodes
 
 
@@ -64,8 +68,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument(
             'trajectory', default_value='none',
-            description='Trajectory source: none, landing, px4_landing or tuning '
-                        '(a fixed setpoint, for gain tuning).'),
+            description='Trajectory source: none, landing, px4_landing, tuning '
+                        '(a fixed setpoint, for gain tuning) or rc (RC pilot mode).'),
         DeclareLaunchArgument(
             'controller_type', default_value='smc',
             description='Control law of offboard_controller_node: smc, stsmc or indi.'),

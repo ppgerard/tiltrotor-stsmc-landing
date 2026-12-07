@@ -84,7 +84,8 @@ def generate_launch_description():
         DeclareLaunchArgument('trajectory', default_value='hover',
                               description='hover (hold + optional steps), landing (the '
                                           'SMC/STSMC landing) or px4_landing (the same '
-                                          'landing guidance flown by PX4 itself).'),
+                                          'landing guidance flown by PX4 itself) or rc (RC '
+                                          'pilot mode: the sticks fly your controller).'),
         DeclareLaunchArgument('estimator', default_value='ekf',
                               description='Landing estimator that STEERS: ekf, '
                                           'complementary or ekf_pose. Both always run.'),
@@ -109,6 +110,8 @@ def generate_launch_description():
     run_smc = when(PythonExpression(
         ["'", traj, "' != 'px4_landing' and '", ctrl, "' != 'px4'"]))
     run_hover = when(PythonExpression(["'", traj, "' == 'hover'"]))
+    # RC pilot mode flies YOUR controller; with controller_type:=px4, fly PX4 Position instead.
+    run_rc = when(PythonExpression(["'", traj, "' == 'rc' and '", ctrl, "' != 'px4'"]))
     run_landing = when(PythonExpression(["'", traj, "' == 'landing'"]))
     run_px4_landing = when(PythonExpression(["'", traj, "' == 'px4_landing'"]))
 
@@ -146,6 +149,14 @@ def generate_launch_description():
                     PythonExpression(["'", ctrl, "' == 'px4'"]), value_type=bool),
             }],
             condition=run_hover,
+            output='screen',
+        ),
+        Node(
+            package='tiltrotor_stsmc_landing',
+            executable='rc_pilot_node',
+            name='rc_pilot',
+            parameters=[hw_uav, hw_topics],
+            condition=run_rc,
             output='screen',
         ),
         Node(
