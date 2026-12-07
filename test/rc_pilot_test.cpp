@@ -111,11 +111,21 @@ void testFrames() {
   run(q, live(1.0, 0.0, 0.0, 0.0), 300);
   check(q.velocity()(0) > 1.9 && std::abs(q.velocity()(1)) < 1e-6,
         "right stick at heading 90 deg goes East (+x)", fmt("v = (%.3f, %.3f)", q.velocity()(0), q.velocity()(1)));
+  // Full clockwise for 2 s, then centred: the rate ramps at 30 deg/s^2 to 45 deg/s and back, -90 deg in all.
   RcPilot y{Config{}};
   y.engage(Eigen::Vector3d(0, 0, 2), Eigen::Vector3d::Zero(), 0.0);
-  run(y, live(0.0, 0.0, 1.0, 0.0), 100);  // 1 s, full clockwise
-  check(std::abs(y.yaw() + 45.0 * M_PI / 180.0) < 1e-6, "full clockwise yaw for 1 s turns -45 deg (ENU)",
+  double rate_prev = 0.0, yaw_acc = 0.0, rate_min = 0.0;
+  for (int i = 0; i < 400; ++i) {
+    y.step(live(0.0, 0.0, i < 200 ? 1.0 : 0.0, 0.0), kDt);
+    yaw_acc = std::max(yaw_acc, std::abs(y.yawRate() - rate_prev) / kDt);
+    rate_min = std::min(rate_min, y.yawRate());
+    rate_prev = y.yawRate();
+  }
+  check(std::abs(y.yaw() + M_PI / 2.0) < 1e-6, "full clockwise 2 s then centred turns -90 deg (ENU)",
         fmt("%.2f deg", y.yaw() * 180.0 / M_PI));
+  check(std::abs(rate_min + 45.0 * M_PI / 180.0) < 1e-9 && yaw_acc <= 30.0 * M_PI / 180.0 + 1e-9,
+        "yaw rate reaches 45 deg/s, ramping at <= 30 deg/s^2",
+        fmt("%.1f deg/s, %.1f deg/s^2", rate_min * 180.0 / M_PI, yaw_acc * 180.0 / M_PI));
 }
 
 void testLimits() {

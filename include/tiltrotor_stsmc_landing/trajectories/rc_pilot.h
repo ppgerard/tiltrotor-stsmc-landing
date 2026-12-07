@@ -37,6 +37,9 @@ struct Config {
   double max_velocity_up = 1.0;   // [m/s]
   double max_velocity_down = 0.7; // [m/s]
   double max_yaw_rate = 45.0 * M_PI / 180.0;  // [rad/s]
+  // The yaw rate ramps instead of stepping: tilt yaw is the T2's weakest axis, and a 45 deg/s rate step made the
+  // geometric STSMC overshoot 85 deg in SITL (6 Dec). The landing guidance turns at <= 25 deg/s, smoothly.
+  double max_yaw_acceleration = 30.0 * M_PI / 180.0;  // [rad/s^2]
   double max_acceleration_xy = 2.0;  // [m/s^2]
   double max_acceleration_z = 1.5;   // [m/s^2]
   double max_jerk_xy = 4.0;          // [m/s^3]
@@ -120,8 +123,10 @@ class RcPilot {
     const double t = expoDeadzone(s.throttle, config_.deadzone, config_.expo_z);
     const double up = t >= 0.0 ? t * config_.max_velocity_up : t * config_.max_velocity_down;
 
-    yaw_rate_ = px4_frames::stickYawRateToENU(
+    const double yaw_rate_command = px4_frames::stickYawRateToENU(
         expoDeadzone(s.yaw, config_.deadzone, config_.expo_yaw) * config_.max_yaw_rate);
+    const double step_max = config_.max_yaw_acceleration * dt;
+    yaw_rate_ += std::clamp(yaw_rate_command - yaw_rate_, -step_max, step_max);
     yaw_ = std::remainder(yaw_ + yaw_rate_ * dt, 2.0 * M_PI);
 
     Eigen::Vector3d command = px4_frames::stickVelocityToENU(forward, right, up, yaw_);

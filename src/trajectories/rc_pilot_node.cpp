@@ -90,6 +90,7 @@ class RcPilotNode : public rclcpp::Node {
     c.max_velocity_up = p("max_velocity_up", c.max_velocity_up);
     c.max_velocity_down = p("max_velocity_down", c.max_velocity_down);
     c.max_yaw_rate = p("max_yaw_rate_deg", c.max_yaw_rate * 180.0 / M_PI) * M_PI / 180.0;
+    c.max_yaw_acceleration = p("max_yaw_acceleration_deg", c.max_yaw_acceleration * 180.0 / M_PI) * M_PI / 180.0;
     c.max_acceleration_xy = p("max_acceleration_xy", c.max_acceleration_xy);
     c.max_acceleration_z = p("max_acceleration_z", c.max_acceleration_z);
     c.max_jerk_xy = p("max_jerk_xy", c.max_jerk_xy);
