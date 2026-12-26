@@ -224,15 +224,15 @@ void LandingTrajectoryNodeBase::warnIfNotFlying() {
 // satisfied again before anything descends. This supports the hardware
 // workflow: take off in Position, fly over the pad, switch to Offboard, and if
 // the approach goes badly switch back, reposition, and switch in again.
-void LandingTrajectoryNodeBase::restartLanding() {
+void LandingTrajectoryNodeBase::restartLanding(const char *reason) {
   const bool had_run = tag_loss_.aborted() || phase_ != Phase::PHASE_1 || tag_loss_.attempts() > 0;
   if (!had_run) {
     return;
   }
   RCLCPP_WARN(this->get_logger(),
-              "Offboard engaged: restarting the landing from Phase 1 (was phase %d%s, %d "
+              "%s: restarting the landing from Phase 1 (was phase %d%s, %d "
               "reacquire attempt(s) spent). The descent gate must be satisfied again.",
-              static_cast<int>(phase_) + 1, tag_loss_.aborted() ? ", ABORTED" : "",
+              reason, static_cast<int>(phase_) + 1, tag_loss_.aborted() ? ", ABORTED" : "",
               tag_loss_.attempts());
   tag_loss_.restart();
   heading_.restart();
@@ -246,6 +246,12 @@ void LandingTrajectoryNodeBase::restartLanding() {
   r_position_W_ = drone_position_W_;
   r_velocity_W_.setZero();
   r_acceleration_W_.setZero();
+}
+
+// PX4 says so, recently: after a lost link the last status is not evidence.
+bool LandingTrajectoryNodeBase::flyingTheVehicle() const {
+  return vehicle_status_received_ && offboard_active_ &&
+         (this->now() - last_status_time_).seconds() < kStatusMaxAge;
 }
 
 // ============================ Estimates ============================
@@ -363,13 +369,21 @@ void LandingTrajectoryNodeBase::cameraInfoCallback(const sensor_msgs::msg::Camer
 
 void LandingTrajectoryNodeBase::vehicleStatusCallback(const px4_msgs::msg::VehicleStatus::SharedPtr msg) {
   vehicle_status_received_ = true;
+  last_status_time_ = this->now();
   vehicle_armed_ = (msg->arming_state == px4_msgs::msg::VehicleStatus::ARMING_STATE_ARMED);
   const bool was_offboard = offboard_active_;
   offboard_active_ = (msg->nav_state == px4_msgs::msg::VehicleStatus::NAVIGATION_STATE_OFFBOARD);
   // On the rising edge, here rather than in the timer, so the control loop is
   // never handed a cycle of a reference that integrated while PX4 flew.
   if (offboard_active_ && !was_offboard) {
-    restartLanding();
+    restartLanding("Offboard engaged");
+  }
+  // Offboard lost below the commit altitude (pilot or failsafe): the commit is
+  // over. Left running, its timeout would disarm an aircraft someone else flies.
+  // Phase 2 keeps its state: an abort there must keep the setpoints stopped.
+  if (!offboard_active_ && was_offboard && vehicle_armed_ &&
+      (phase_ == Phase::PHASE_3_COMMIT || phase_ == Phase::PHASE_4_TOUCHDOWN)) {
+    restartLanding("Offboard lost");
   }
 }
 

@@ -94,7 +94,8 @@ private:
   void controlCycle();
   bool handleInitializationDelay();
   void warnIfNotFlying();
-  void restartLanding();
+  void restartLanding(const char *reason);
+  bool flyingTheVehicle() const;
 
   void odometryCallback(const px4_msgs::msg::VehicleOdometry::SharedPtr msg);
   void localPositionCallback(const px4_msgs::msg::VehicleLocalPosition::SharedPtr msg);
@@ -189,6 +190,7 @@ private:
   static constexpr double kMassForDriftPrediction = 2.4864;  // [kg]
   // Phase 4.
   static constexpr double kDisarmRetryPeriod = 0.5;      // [s]
+  static constexpr double kStatusMaxAge = 1.5;          // PX4 sends its status at 2 Hz: older = link lost [s]
 
   // ---- Components ------------------------------------------------------------------
   landing::LandingParameters params_;
@@ -232,6 +234,7 @@ private:
   bool airborne_ = false;                 // has left the ground at least once
   bool vehicle_status_received_ = false;
   bool vehicle_armed_ = false;
+  rclcpp::Time last_status_time_{0, 0, RCL_ROS_TIME};
   bool offboard_active_ = false;          // this stack is flying the vehicle, not PX4
   bool land_detected_landed_ = false;
   bool land_detected_maybe_landed_ = false;

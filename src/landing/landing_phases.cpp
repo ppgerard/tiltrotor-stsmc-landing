@@ -468,6 +468,11 @@ void LandingTrajectoryNodeBase::updatePhase4Touchdown() {
 // the disarm (param2 21196 skips the checks) -- only reached once our own
 // contact check has held.
 void LandingTrajectoryNodeBase::sendDisarmCommand() {
+  if (!flyingTheVehicle()) {
+    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
+                         "Touchdown, but PX4 does not confirm offboard: no disarm from this node.");
+    return;
+  }
   const bool px4_confirms_landed = land_detected_landed_ || land_detected_maybe_landed_;
 
   px4_msgs::msg::VehicleCommand cmd{};
