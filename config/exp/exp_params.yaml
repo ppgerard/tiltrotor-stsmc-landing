@@ -7,6 +7,9 @@
     # vehicle's PWM_MAIN_MIN<n>/PWM_MAIN_MAX<n> on the MOTOR outputs, and
     # THR_MDL_FAC must be 0 (it is, on this vehicle).
     sitl_mode: false
+    # Offboard message rate [Hz]. The vehicle flies COM_OF_LOSS_T 0.3 s (PX4 takes over 0.6 to 0.8 s after a lost link
+    # instead of 1.3); at the default 0.33 s period PX4 would leave offboard between two messages.
+    offboard_mode_hz: 50.0
     topics_names:
       command_traj_topic: "command/trajectory"
       odometry_topic: "fmu/out/vehicle_odometry"

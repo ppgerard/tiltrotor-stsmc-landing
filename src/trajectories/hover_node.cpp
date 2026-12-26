@@ -41,6 +41,7 @@
 #include <px4_msgs/msg/offboard_control_mode.hpp>
 #include <px4_msgs/msg/trajectory_setpoint.hpp>
 
+#include "tiltrotor_stsmc_landing/common/offboard_mode_period.h"
 #include "tiltrotor_stsmc_landing/common/control_config.h"
 #include "tiltrotor_stsmc_landing/common/px4_frame_conversions.h"
 
@@ -119,7 +120,7 @@ class HoverNode : public rclcpp::Node {
       setpoint_pub_ = this->create_publisher<px4_msgs::msg::TrajectorySetpoint>(
           "/fmu/in/trajectory_setpoint", 10);
       offboard_timer_ = this->create_wall_timer(
-          std::chrono::duration<double>(0.33),
+          px4_offboard::offboardModePeriod(*this),
           std::bind(&HoverNode::publishOffboardControlMode, this));
     }
 

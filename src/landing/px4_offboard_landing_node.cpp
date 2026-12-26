@@ -9,10 +9,10 @@
 #include <limits>
 #include <px4_msgs/msg/offboard_control_mode.hpp>
 #include <px4_msgs/msg/trajectory_setpoint.hpp>
+#include "tiltrotor_stsmc_landing/common/offboard_mode_period.h"
 #include "tiltrotor_stsmc_landing/common/px4_frame_conversions.h"
 #include "tiltrotor_stsmc_landing/landing/landing_trajectory_base.h"
 
-using namespace std::chrono_literals;
 
 class Px4OffboardLandingNode : public LandingTrajectoryNodeBase {
 public:
@@ -22,7 +22,8 @@ public:
     trajectory_setpoint_publisher_ = this->create_publisher<px4_msgs::msg::TrajectorySetpoint>
         ("/fmu/in/trajectory_setpoint", 10);
 
-    offboard_timer_ = this->create_wall_timer(0.33s, std::bind(&Px4OffboardLandingNode::publishOffboardControlModeMsg, this));
+    offboard_timer_ = this->create_wall_timer(px4_offboard::offboardModePeriod(*this),
+                                              std::bind(&Px4OffboardLandingNode::publishOffboardControlModeMsg, this));
   }
 
 protected:

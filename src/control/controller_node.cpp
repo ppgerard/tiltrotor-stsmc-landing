@@ -32,6 +32,7 @@
  *
  ****************************************************************************/
 
+#include "tiltrotor_stsmc_landing/common/offboard_mode_period.h"
 #include "tiltrotor_stsmc_landing/control/controller_node.h"
 
 #include <algorithm>
@@ -140,7 +141,7 @@ ControllerNode::ControllerNode() : Node("controller_node") {
     sliding_surface_publisher_ =
         this->create_publisher<geometry_msgs::msg::WrenchStamped>("/landing/sliding_surface", 10);
 
-    offboard_timer_ = this->create_wall_timer(std::chrono::duration<double>(0.33),
+    offboard_timer_ = this->create_wall_timer(px4_offboard::offboardModePeriod(*this),
                                               [this]() { publishOffboardControlModeMsg(); });
     controller_timer_ = this->create_wall_timer(
         std::chrono::duration<double>(px4_offboard::kControlPeriodSeconds),
