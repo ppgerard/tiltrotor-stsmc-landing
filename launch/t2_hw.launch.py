@@ -45,7 +45,7 @@ import os
 from ament_index_python.packages import get_package_share_directory
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import DeclareLaunchArgument, ExecuteProcess, IncludeLaunchDescription
 from launch.conditions import IfCondition
 from launch.launch_description_sources import AnyLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PythonExpression
@@ -91,6 +91,9 @@ def generate_launch_description():
                                           'complementary or ekf_pose. Both always run.'),
         DeclareLaunchArgument('device', default_value='0',
                               description='camera_ros device index'),
+        DeclareLaunchArgument('record', default_value='false',
+                              description='ros2 bag record what scoring a landing needs '
+                                          '(the same topics as the unified landing).'),
     ]
 
     ctrl = LaunchConfiguration('controller_type')
@@ -175,6 +178,14 @@ def generate_launch_description():
             parameters=[hw_uav, hw_topics,
                         {'landing_parameters.estimator': LaunchConfiguration('estimator')}],
             condition=run_px4_landing,
+            output='screen',
+        ),
+        ExecuteProcess(
+            cmd=['ros2', 'bag', 'record', '--regex',
+                 '/landing/.*|/apriltag/detections|/command/trajectory|/fmu/in/(trajectory_setpoint|actuator_.*)|'
+                 '/fmu/out/(vehicle_odometry|sensor_combined|vehicle_angular_velocity|actuator_.*|distance_sensor|'
+                 'vehicle_local_position.*|vehicle_land_detected|vehicle_status.*)', '-o', ['landing_', traj, '_', ctrl]],
+            condition=when(PythonExpression(["'", LaunchConfiguration('record'), "' == 'true'"])),
             output='screen',
         ),
     ])
