@@ -54,11 +54,13 @@
 #include <px4_msgs/msg/sensor_combined.hpp>
 #include <px4_msgs/msg/vehicle_angular_velocity.hpp>
 #include <px4_msgs/msg/vehicle_odometry.hpp>
+#include <px4_msgs/msg/vehicle_command.hpp>
 #include <px4_msgs/msg/vehicle_status.hpp>
 #include <trajectory_msgs/msg/multi_dof_joint_trajectory_point.hpp>
 
 #include "rclcpp/rclcpp.hpp"
 
+#include "tiltrotor_stsmc_landing/common/odometry_watchdog.h"
 #include "tiltrotor_stsmc_landing/control/actuator_allocator.h"
 #include "tiltrotor_stsmc_landing/control/controller_base.h"
 
@@ -88,6 +90,9 @@ private:
 
     // Control cycle.
     void updateControllerOutput();
+    // Odometry lost (odometry_timeout_ms): nothing is commanded, PX4 is asked for Position mode. True while lost.
+    bool handleOdometryLoss();
+    double steadySeconds() { return steady_clock_.now().seconds(); }
     void updateIndiMeasurements();
 
     // Publishing.
@@ -117,9 +122,12 @@ private:
     double measured_tilt_2_rad_ = 0.0;
 
     // State.
+    rclcpp::Clock steady_clock_{RCL_STEADY_TIME};
     px4_msgs::msg::VehicleStatus current_status_;
     uint64_t last_odometry_timestamp_ = 0;
     bool odometry_received_ = false;
+    bool engaged_at_loss_ = false;   // offboard when the odometry was lost: only then PX4 is asked for Position
+    px4_offboard::OdometryWatchdog watchdog_;   // on this node's steady clock
 
     // Topic names.
     std::string command_traj_topic_;
@@ -146,6 +154,7 @@ private:
     rclcpp::Publisher<px4_msgs::msg::ActuatorMotors>::SharedPtr actuator_motors_publisher_;
     rclcpp::Publisher<px4_msgs::msg::ActuatorServos>::SharedPtr actuator_servos_publisher_;
     rclcpp::Publisher<px4_msgs::msg::OffboardControlMode>::SharedPtr offboard_control_mode_publisher_;
+    rclcpp::Publisher<px4_msgs::msg::VehicleCommand>::SharedPtr vehicle_command_publisher_;
     // Diagnostics, all stamped with the odometry timestamp of the cycle:
     //   /landing/wrench               [tau_x tau_y tau_z] and thrust, before allocation
     //   /landing/f_ext                the external-force estimate, world frame [N]

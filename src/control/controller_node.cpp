@@ -141,6 +141,14 @@ ControllerNode::ControllerNode() : Node("controller_node") {
     sliding_surface_publisher_ =
         this->create_publisher<geometry_msgs::msg::WrenchStamped>("/landing/sliding_surface", 10);
 
+    // 0 (the default): no check, as before. The vehicle sets it (exp_params.yaml).
+    const double odometry_timeout = 1e-3 * this->declare_parameter<double>("odometry_timeout_ms", 0.0);
+    watchdog_ = px4_offboard::OdometryWatchdog(odometry_timeout);
+    if (odometry_timeout > 0.0) {
+        vehicle_command_publisher_ =
+            this->create_publisher<px4_msgs::msg::VehicleCommand>("/fmu/in/vehicle_command", 10);
+    }
+
     offboard_timer_ = this->create_wall_timer(px4_offboard::offboardModePeriod(*this),
                                               [this]() { publishOffboardControlModeMsg(); });
     controller_timer_ = this->create_wall_timer(
@@ -181,6 +189,8 @@ void ControllerNode::vehicleOdometryCallback(const px4_msgs::msg::VehicleOdometr
 
     controller_->setOdometry(position, orientation, velocity, angular_velocity);
     odometry_received_ = true;
+    watchdog_.received(steadySeconds());
+    engaged_at_loss_ = false;
 }
 
 // The tilt feedback. Which servo channels carry the tilts is airframe-dependent:
@@ -247,6 +257,10 @@ void ControllerNode::updateControllerOutput() {
         return;
     }
 
+    if (handleOdometryLoss()) {
+        return;
+    }
+
     if (indi_ != nullptr) {
         updateIndiMeasurements();
     }
@@ -278,6 +292,30 @@ void ControllerNode::updateControllerOutput() {
             publishActuatorServosMsg(allocator_.tilt1(), allocator_.tilt2());
         }
     }
+}
+
+bool ControllerNode::handleOdometryLoss() {
+    const double t = steadySeconds();
+    if (!watchdog_.lost(t)) {
+        return false;
+    }
+    if (current_status_.nav_state == px4_msgs::msg::VehicleStatus::NAVIGATION_STATE_OFFBOARD) {
+        RCLCPP_ERROR(this->get_logger(), "Odometry lost: commands stopped, PX4 is asked for Position mode.");
+        engaged_at_loss_ = true;
+    }
+    // The next status that says offboard is a new engagement: the law restarts from a reset.
+    current_status_.nav_state = px4_msgs::msg::VehicleStatus::NAVIGATION_STATE_MAX;
+    if (engaged_at_loss_ && watchdog_.requestPosition(t)) {
+        px4_msgs::msg::VehicleCommand cmd{};
+        cmd.command = px4_msgs::msg::VehicleCommand::VEHICLE_CMD_DO_SET_MODE;
+        cmd.param1 = 1.0f;  // custom mode
+        cmd.param2 = 3.0f;  // PX4_CUSTOM_MAIN_MODE_POSCTL
+        cmd.target_system = cmd.target_component = cmd.source_system = cmd.source_component = 1;
+        cmd.from_external = true;
+        cmd.timestamp = this->get_clock()->now().nanoseconds() / 1000;
+        vehicle_command_publisher_->publish(cmd);
+    }
+    return true;
 }
 
 // INDI's measurements go stale, and a received-once latch cannot tell: age each
@@ -315,6 +353,9 @@ void ControllerNode::updateIndiMeasurements() {
 // ---- Publishing ------------------------------------------------------------------
 
 void ControllerNode::publishOffboardControlModeMsg() {
+    if (watchdog_.lost(steadySeconds())) {
+        return;  // PX4's own offboard timeout must run
+    }
     px4_msgs::msg::OffboardControlMode offboard_msg{};
     offboard_msg.position = false;
     offboard_msg.velocity = false;

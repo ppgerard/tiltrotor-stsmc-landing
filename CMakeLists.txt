@@ -97,6 +97,7 @@ if(BUILD_TESTING)
   foreach(_t
       sta_reaching_law_test
       reference_rate_filter_test
+      odometry_watchdog_test
       external_force_observer_test
       reference_model_test
       relative_state_filter_test
