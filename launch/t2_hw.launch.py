@@ -41,6 +41,7 @@ hand over.
 """
 
 import os
+from datetime import datetime
 
 from ament_index_python.packages import get_package_share_directory
 
@@ -54,6 +55,7 @@ from launch_ros.parameter_descriptions import ParameterValue
 
 
 def generate_launch_description():
+    stamp = datetime.now().strftime('_%Y%m%d_%H%M%S')   # ros2 bag refuses an existing folder: without it only the first flight is recorded
     share = get_package_share_directory('tiltrotor_stsmc_landing')
     hw_uav = os.path.join(share, 'config', 'exp', 't2_hw_param.yaml')
     hw_topics = os.path.join(share, 'config', 'exp', 'exp_params.yaml')
@@ -184,7 +186,7 @@ def generate_launch_description():
             cmd=['ros2', 'bag', 'record', '--regex',
                  '/landing/.*|/apriltag/detections|/command/trajectory|/fmu/in/(trajectory_setpoint|actuator_.*)|'
                  '/fmu/out/(vehicle_odometry|sensor_combined|vehicle_angular_velocity|actuator_.*|distance_sensor|'
-                 'vehicle_local_position.*|vehicle_land_detected|vehicle_status.*)', '-o', ['landing_', traj, '_', ctrl]],
+                 'vehicle_local_position.*|vehicle_land_detected|vehicle_status.*)', '-o', ['landing_', traj, '_', ctrl, stamp]],
             condition=when(PythonExpression(["'", LaunchConfiguration('record'), "' == 'true'"])),
             output='screen',
         ),
